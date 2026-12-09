@@ -1,5 +1,5 @@
-import { createFileRoute, Link } from '@tanstack/react-router'
-import { useState } from 'react'
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useState } from "react";
 import {
   FileText,
   Upload,
@@ -12,171 +12,163 @@ import {
   Trash2,
   MessageSquare,
   Send,
-} from 'lucide-react'
-import { chunkText, type TextChunk } from '@/lib/chunker'
-import { extractTextFromPdf } from '@/lib/pdf-extract'
-import {
-  mergeExtractedFacts,
-  type ExtractedFact,
-  type Contradiction,
-} from '@/lib/canonical'
+} from "lucide-react";
+import { chunkText, type TextChunk } from "@/lib/chunker";
+import { extractTextFromPdf } from "@/lib/pdf-extract";
+import { mergeExtractedFacts, type ExtractedFact, type Contradiction } from "@/lib/canonical";
 import {
   extractChunkFn,
   adminQuestionChatFn,
   type ChunkExtractionResult,
   type ProposedQuestion,
-} from '@/server/extract'
-import { createProjectAndGenerateRequirementsFn } from '@/server/projects'
+} from "@/server/extract";
+import { createProjectAndGenerateRequirementsFn } from "@/server/projects";
 
-export const Route = createFileRoute('/admin')({
+export const Route = createFileRoute("/admin")({
   component: AdminExtractionPage,
-})
+});
 
 interface DiagnosticData {
-  chunks: TextChunk[]
-  rawResults: ChunkExtractionResult[]
-  rawFactCount: number
-  mergedFactCount: number
+  chunks: TextChunk[];
+  rawResults: ChunkExtractionResult[];
+  rawFactCount: number;
+  mergedFactCount: number;
 }
 
 function AdminExtractionPage() {
-  const [projectName, setProjectName] = useState('Glow Wellness Med Spa')
-  const [sowText, setSowText] = useState('')
-  const [qaText, setQaText] = useState('')
-  const [transcriptText, setTranscriptText] = useState('')
+  const [projectName, setProjectName] = useState("Glow Wellness Med Spa");
+  const [sowText, setSowText] = useState("");
+  const [qaText, setQaText] = useState("");
+  const [transcriptText, setTranscriptText] = useState("");
 
-  const [isExtracting, setIsExtracting] = useState(false)
-  const [progress, setProgress] = useState('')
-  const [error, setError] = useState<string | null>(null)
+  const [isExtracting, setIsExtracting] = useState(false);
+  const [progress, setProgress] = useState("");
+  const [error, setError] = useState<string | null>(null);
 
-  const [modulesDetected, setModulesDetected] = useState<string[]>([])
-  const [facts, setFacts] = useState<Array<ExtractedFact & { confirmed: boolean }>>([])
-  const [contradictions, setContradictions] = useState<Contradiction[]>([])
-  const [diagnostic, setDiagnostic] = useState<DiagnosticData | null>(null)
-  const [showDiagnostic, setShowDiagnostic] = useState(false)
-  const [savingProject, setSavingProject] = useState(false)
+  const [modulesDetected, setModulesDetected] = useState<string[]>([]);
+  const [facts, setFacts] = useState<Array<ExtractedFact & { confirmed: boolean }>>([]);
+  const [contradictions, setContradictions] = useState<Contradiction[]>([]);
+  const [diagnostic, setDiagnostic] = useState<DiagnosticData | null>(null);
+  const [showDiagnostic, setShowDiagnostic] = useState(false);
+  const [savingProject, setSavingProject] = useState(false);
   const [createdProject, setCreatedProject] = useState<{
-    projectId: string
-    requirementsCount: number
-  } | null>(null)
-  const [proposedQuestions, setProposedQuestions] = useState<ProposedQuestion[]>([])
-  const [chatInput, setChatInput] = useState('')
-  const [chatMessages, setChatMessages] = useState<Array<{ role: 'admin' | 'ai'; text: string }>>([])
-  const [chatLoading, setChatLoading] = useState(false)
+    projectId: string;
+    requirementsCount: number;
+  } | null>(null);
+  const [proposedQuestions, setProposedQuestions] = useState<ProposedQuestion[]>([]);
+  const [chatInput, setChatInput] = useState("");
+  const [chatMessages, setChatMessages] = useState<Array<{ role: "admin" | "ai"; text: string }>>(
+    [],
+  );
+  const [chatLoading, setChatLoading] = useState(false);
 
-  async function handleFileUpload(
-    file: File | undefined,
-    setter: (val: string) => void,
-  ) {
-    if (!file) return
-    setError(null)
-    if (file.type === 'application/pdf' || file.name.endsWith('.pdf')) {
-      const text = await extractTextFromPdf(file)
-      setter(text)
+  async function handleFileUpload(file: File | undefined, setter: (val: string) => void) {
+    if (!file) return;
+    setError(null);
+    if (file.type === "application/pdf" || file.name.endsWith(".pdf")) {
+      const text = await extractTextFromPdf(file);
+      setter(text);
     } else {
-      const text = await file.text()
-      setter(text)
+      const text = await file.text();
+      setter(text);
     }
   }
 
   async function runExtraction() {
     if (!sowText.trim() && !qaText.trim()) {
-      setError('Please provide at least a Scope of Work or Pre-existing Q&A.')
-      return
+      setError("Please provide at least a Scope of Work or Pre-existing Q&A.");
+      return;
     }
 
-    setIsExtracting(true)
-    setError(null)
-    setFacts([])
-    setContradictions([])
-    setDiagnostic(null)
+    setIsExtracting(true);
+    setError(null);
+    setFacts([]);
+    setContradictions([]);
+    setDiagnostic(null);
 
     try {
-      const inputs: Array<{ label: 'sow' | 'preexisting_qa' | 'transcript'; text: string }> = []
-      if (sowText.trim()) inputs.push({ label: 'sow', text: sowText })
-      if (qaText.trim()) inputs.push({ label: 'preexisting_qa', text: qaText })
-      if (transcriptText.trim()) inputs.push({ label: 'transcript', text: transcriptText })
+      const inputs: Array<{ label: "sow" | "preexisting_qa" | "transcript"; text: string }> = [];
+      if (sowText.trim()) inputs.push({ label: "sow", text: sowText });
+      if (qaText.trim()) inputs.push({ label: "preexisting_qa", text: qaText });
+      if (transcriptText.trim()) inputs.push({ label: "transcript", text: transcriptText });
 
-      const allChunks: Array<TextChunk & { sourceLabel: 'sow' | 'preexisting_qa' | 'transcript' }> = []
+      const allChunks: Array<TextChunk & { sourceLabel: "sow" | "preexisting_qa" | "transcript" }> =
+        [];
       for (const inp of inputs) {
-        const chunks = chunkText(inp.text, { maxChars: 3500, overlapChars: 300 })
+        const chunks = chunkText(inp.text, { maxChars: 3500, overlapChars: 300 });
         for (const c of chunks) {
-          allChunks.push({ ...c, sourceLabel: inp.label })
+          allChunks.push({ ...c, sourceLabel: inp.label });
         }
       }
 
-      const rawResults: ChunkExtractionResult[] = []
-      const allRawFacts: ExtractedFact[] = []
-      const allQuestions: ProposedQuestion[] = []
-      const moduleSet = new Set<string>()
+      const rawResults: ChunkExtractionResult[] = [];
+      const allRawFacts: ExtractedFact[] = [];
+      const allQuestions: ProposedQuestion[] = [];
+      const moduleSet = new Set<string>();
 
       for (let i = 0; i < allChunks.length; i++) {
-        const chunk = allChunks[i]
-        setProgress(`Extracting chunk ${i + 1} of ${allChunks.length} (${chunk.sourceLabel})...`)
+        const chunk = allChunks[i];
+        setProgress(`Extracting chunk ${i + 1} of ${allChunks.length} (${chunk.sourceLabel})...`);
         const res = await extractChunkFn({
           data: {
             chunkIndex: i,
             text: chunk.text,
             sourceLabel: chunk.sourceLabel,
           },
-        })
-        rawResults.push(res)
-        res.modules_detected.forEach((m: string) => moduleSet.add(m))
-        allRawFacts.push(...res.facts)
+        });
+        rawResults.push(res);
+        res.modules_detected.forEach((m: string) => moduleSet.add(m));
+        allRawFacts.push(...res.facts);
         if (res.proposed_questions?.length) {
-          allQuestions.push(...res.proposed_questions)
+          allQuestions.push(...res.proposed_questions);
         }
 
         // 600ms pacing between sequential calls to avoid rate-limit retries
         if (i < allChunks.length - 1) {
-          await new Promise((r) => setTimeout(r, 600))
+          await new Promise((r) => setTimeout(r, 600));
         }
       }
 
       const { facts: merged, contradictions: mergedContradictions } =
-        mergeExtractedFacts(allRawFacts)
+        mergeExtractedFacts(allRawFacts);
 
-      setModulesDetected(Array.from(moduleSet))
+      setModulesDetected(Array.from(moduleSet));
       setFacts(
         merged.map((f) => ({
           ...f,
           // High-confidence facts auto-accept with a visible flag
-          confirmed: f.confidence === 'high',
+          confirmed: f.confidence === "high",
         })),
-      )
-      setContradictions(mergedContradictions)
-      setProposedQuestions(allQuestions)
+      );
+      setContradictions(mergedContradictions);
+      setProposedQuestions(allQuestions);
       setDiagnostic({
         chunks: allChunks,
         rawResults,
         rawFactCount: allRawFacts.length,
         mergedFactCount: merged.length,
-      })
-      setProgress('')
+      });
+      setProgress("");
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Extraction failed')
+      setError(err instanceof Error ? err.message : "Extraction failed");
     } finally {
-      setIsExtracting(false)
+      setIsExtracting(false);
     }
   }
 
   function updateFactValue(index: number, newValue: string) {
-    setFacts((prev) =>
-      prev.map((f, i) => (i === index ? { ...f, value: newValue } : f)),
-    )
+    setFacts((prev) => prev.map((f, i) => (i === index ? { ...f, value: newValue } : f)));
   }
 
   function toggleFactConfirm(index: number) {
-    setFacts((prev) =>
-      prev.map((f, i) => (i === index ? { ...f, confirmed: !f.confirmed } : f)),
-    )
+    setFacts((prev) => prev.map((f, i) => (i === index ? { ...f, confirmed: !f.confirmed } : f)));
   }
 
-  const confirmedCount = facts.filter((f) => f.confirmed).length
+  const confirmedCount = facts.filter((f) => f.confirmed).length;
 
   async function handleGenerateChecklist() {
-    setSavingProject(true)
-    setError(null)
+    setSavingProject(true);
+    setError(null);
     try {
       const res = await createProjectAndGenerateRequirementsFn({
         data: {
@@ -184,21 +176,21 @@ function AdminExtractionPage() {
           modulesDetected,
           facts,
         },
-      })
-      setCreatedProject(res)
+      });
+      setCreatedProject(res);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to generate checklist')
+      setError(err instanceof Error ? err.message : "Failed to generate checklist");
     } finally {
-      setSavingProject(false)
+      setSavingProject(false);
     }
   }
 
   async function handleAdminChat() {
-    if (!chatInput.trim()) return
-    const msg = chatInput.trim()
-    setChatInput('')
-    setChatMessages((prev) => [...prev, { role: 'admin', text: msg }])
-    setChatLoading(true)
+    if (!chatInput.trim()) return;
+    const msg = chatInput.trim();
+    setChatInput("");
+    setChatMessages((prev) => [...prev, { role: "admin", text: msg }]);
+    setChatLoading(true);
     try {
       const res = await adminQuestionChatFn({
         data: {
@@ -206,13 +198,13 @@ function AdminExtractionPage() {
           currentQuestions: proposedQuestions,
           sowSummary: sowText,
         },
-      })
-      setChatMessages((prev) => [...prev, { role: 'ai', text: res.reply }])
+      });
+      setChatMessages((prev) => [...prev, { role: "ai", text: res.reply }]);
       if (res.new_questions?.length) {
-        setProposedQuestions((prev) => [...prev, ...res.new_questions!])
+        setProposedQuestions((prev) => [...prev, ...res.new_questions!]);
       }
     } finally {
-      setChatLoading(false)
+      setChatLoading(false);
     }
   }
 
@@ -299,9 +291,7 @@ function AdminExtractionPage() {
                 type="file"
                 accept=".pdf,.txt,.md"
                 className="hidden"
-                onChange={(e) =>
-                  handleFileUpload(e.target.files?.[0], setTranscriptText)
-                }
+                onChange={(e) => handleFileUpload(e.target.files?.[0], setTranscriptText)}
               />
             </label>
           </div>
@@ -334,7 +324,7 @@ function AdminExtractionPage() {
           ) : (
             <Sparkles className="h-4 w-4" />
           )}
-          {isExtracting ? 'Extracting...' : 'Run AI Extraction'}
+          {isExtracting ? "Extracting..." : "Run AI Extraction"}
         </button>
         {progress && <span className="text-xs text-slate-600">{progress}</span>}
         {error && <span className="text-xs font-medium text-red-600">{error}</span>}
@@ -343,9 +333,7 @@ function AdminExtractionPage() {
       {/* Diagnostic Report */}
       {showDiagnostic && diagnostic && (
         <div className="mb-8 rounded-xl border border-amber-200 bg-amber-50/50 p-5">
-          <h2 className="mb-3 text-sm font-semibold text-amber-900">
-            Internal Diagnostic Report
-          </h2>
+          <h2 className="mb-3 text-sm font-semibold text-amber-900">Internal Diagnostic Report</h2>
           <div className="mb-4 grid grid-cols-2 gap-4 text-xs sm:grid-cols-4">
             <div className="rounded-lg bg-white p-3 border">
               <div className="text-slate-500">Total Chunks</div>
@@ -374,7 +362,7 @@ function AdminExtractionPage() {
                   Chunk #{c.index + 1} · {c.text.length} chars
                 </span>
                 <span className="text-slate-500">
-                  Overlap with prev: {c.overlapWithPrev} chars · Retries:{' '}
+                  Overlap with prev: {c.overlapWithPrev} chars · Retries:{" "}
                   {diagnostic.rawResults[c.index]?.retries ?? 0}
                 </span>
               </div>
@@ -403,7 +391,7 @@ function AdminExtractionPage() {
       {createdProject && (
         <div className="mb-8 flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
           <span>
-            Generated <strong>{createdProject.requirementsCount}</strong> requirements for{' '}
+            Generated <strong>{createdProject.requirementsCount}</strong> requirements for{" "}
             <strong>{projectName}</strong>.
           </span>
           <Link
@@ -435,12 +423,12 @@ function AdminExtractionPage() {
                   ...prev,
                   {
                     id: `custom_${Date.now()}`,
-                    title: 'New custom question',
-                    description: '',
-                    module: 'core',
-                    type: 'info',
-                    gate: 'access_compliance',
-                    fields: [{ key: 'answer', label: 'Your Answer', inputType: 'text' }],
+                    title: "New custom question",
+                    description: "",
+                    module: "core",
+                    type: "info",
+                    gate: "access_compliance",
+                    fields: [{ key: "answer", label: "Your Answer", inputType: "text" }],
                   },
                 ])
               }
@@ -467,9 +455,7 @@ function AdminExtractionPage() {
                   />
                   <button
                     type="button"
-                    onClick={() =>
-                      setProposedQuestions((prev) => prev.filter((_, i) => i !== idx))
-                    }
+                    onClick={() => setProposedQuestions((prev) => prev.filter((_, i) => i !== idx))}
                     className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
                     title="Remove question"
                   >
@@ -502,8 +488,11 @@ function AdminExtractionPage() {
           {chatMessages.length > 0 && (
             <div className="mb-3 max-h-48 space-y-2 overflow-y-auto rounded-lg bg-slate-50 p-3 text-xs">
               {chatMessages.map((m, i) => (
-                <div key={i} className={m.role === 'admin' ? 'font-medium text-slate-900' : 'text-slate-700'}>
-                  <strong>{m.role === 'admin' ? 'You:' : 'AI:'}</strong> {m.text}
+                <div
+                  key={i}
+                  className={m.role === "admin" ? "font-medium text-slate-900" : "text-slate-700"}
+                >
+                  <strong>{m.role === "admin" ? "You:" : "AI:"}</strong> {m.text}
                 </div>
               ))}
             </div>
@@ -513,7 +502,7 @@ function AdminExtractionPage() {
               type="text"
               value={chatInput}
               onChange={(e) => setChatInput(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && handleAdminChat()}
+              onKeyDown={(e) => e.key === "Enter" && handleAdminChat()}
               placeholder="e.g. Add a question asking for their Mindbody Studio ID and staff access..."
               className="flex-1 rounded-lg border px-3 py-2 text-xs"
             />
@@ -524,7 +513,7 @@ function AdminExtractionPage() {
               className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-2 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
             >
               <Send className="h-3.5 w-3.5" />
-              {chatLoading ? 'Thinking...' : 'Ask AI'}
+              {chatLoading ? "Thinking..." : "Ask AI"}
             </button>
           </div>
         </div>
@@ -554,9 +543,7 @@ function AdminExtractionPage() {
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() =>
-                  setFacts((prev) => prev.map((f) => ({ ...f, confirmed: true })))
-                }
+                onClick={() => setFacts((prev) => prev.map((f) => ({ ...f, confirmed: true })))}
                 className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-200"
               >
                 Confirm All
@@ -567,7 +554,7 @@ function AdminExtractionPage() {
                 disabled={savingProject || confirmedCount === 0}
                 className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
               >
-                {savingProject ? 'Generating...' : 'Generate Onboarding Checklist'}
+                {savingProject ? "Generating..." : "Generate Onboarding Checklist"}
               </button>
             </div>
           </div>
@@ -580,23 +567,19 @@ function AdminExtractionPage() {
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
-                    <code className="text-xs font-semibold text-slate-800">
-                      {fact.key}
-                    </code>
+                    <code className="text-xs font-semibold text-slate-800">{fact.key}</code>
                     <span
                       className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
-                        fact.confidence === 'high'
-                          ? 'bg-emerald-50 text-emerald-700'
-                          : fact.confidence === 'medium'
-                            ? 'bg-amber-50 text-amber-700'
-                            : 'bg-red-50 text-red-700'
+                        fact.confidence === "high"
+                          ? "bg-emerald-50 text-emerald-700"
+                          : fact.confidence === "medium"
+                            ? "bg-amber-50 text-amber-700"
+                            : "bg-red-50 text-red-700"
                       }`}
                     >
                       {fact.confidence}
                     </span>
-                    <span className="text-[11px] text-slate-400">
-                      source: {fact.source}
-                    </span>
+                    <span className="text-[11px] text-slate-400">source: {fact.source}</span>
                   </div>
                   <input
                     type="text"
@@ -610,12 +593,12 @@ function AdminExtractionPage() {
                   onClick={() => toggleFactConfirm(idx)}
                   className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium ${
                     fact.confirmed
-                      ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
-                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                      ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200"
+                      : "bg-slate-100 text-slate-700 hover:bg-slate-200"
                   }`}
                 >
                   <CheckCircle2 className="h-3.5 w-3.5" />
-                  {fact.confirmed ? 'Confirmed' : 'Confirm'}
+                  {fact.confirmed ? "Confirmed" : "Confirm"}
                 </button>
               </div>
             ))}
@@ -623,5 +606,5 @@ function AdminExtractionPage() {
         </div>
       )}
     </main>
-  )
+  );
 }

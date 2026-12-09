@@ -4,27 +4,26 @@ import {
   Scripts,
   createRootRoute,
   type ErrorComponentProps,
-} from '@tanstack/react-router'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { useState } from 'react'
-import appCss from '../styles/app.css?url'
+} from "@tanstack/react-router";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { useState } from "react";
+import appCss from "../styles/app.css?url";
 
 export const Route = createRootRoute({
   head: () => ({
     meta: [
-      { charSet: 'utf-8' },
-      { name: 'viewport', content: 'width=device-width, initial-scale=1' },
-      { title: 'DABR Onboarding Platform' },
+      { charSet: "utf-8" },
+      { name: "viewport", content: "width=device-width, initial-scale=1" },
+      { title: "DABR Onboarding Platform" },
     ],
-    links: [{ rel: 'stylesheet', href: appCss }],
+    links: [{ rel: "stylesheet", href: appCss }],
   }),
   component: RootComponent,
   errorComponent: RootErrorComponent,
-})
+});
 
 function RootErrorComponent({ error, reset }: ErrorComponentProps) {
-  const message =
-    error instanceof Error ? error.message : 'An unexpected error occurred.'
+  const message = error instanceof Error ? error.message : "An unexpected error occurred.";
 
   return (
     <html lang="en">
@@ -46,7 +45,7 @@ function RootErrorComponent({ error, reset }: ErrorComponentProps) {
         <Scripts />
       </body>
     </html>
-  )
+  );
 }
 
 function RootComponent() {
@@ -59,7 +58,7 @@ function RootComponent() {
           },
         },
       }),
-  )
+  );
 
   return (
     <html lang="en">
@@ -73,5 +72,5 @@ function RootComponent() {
         <Scripts />
       </body>
     </html>
-  )
+  );
 }

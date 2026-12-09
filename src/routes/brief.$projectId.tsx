@@ -1,41 +1,39 @@
-import { createFileRoute } from '@tanstack/react-router'
-import { useEffect, useState } from 'react'
-import { FileCheck2, Printer } from 'lucide-react'
-import { getProjectPortalDataFn } from '@/server/projects'
+import { createFileRoute } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
+import { FileCheck2, Printer } from "lucide-react";
+import { getProjectPortalDataFn } from "@/server/projects";
 
-export const Route = createFileRoute('/brief/$projectId')({
+export const Route = createFileRoute("/brief/$projectId")({
   component: BuildBriefPage,
-})
+});
 
 function BuildBriefPage() {
-  const { projectId } = Route.useParams()
-  const [project, setProject] = useState<{ name: string; current_gate: string } | null>(null)
+  const { projectId } = Route.useParams();
+  const [project, setProject] = useState<{ name: string; current_gate: string } | null>(null);
   const [requirements, setRequirements] = useState<
     Array<{ id: string; module: string; title: string; status: string; gate: string }>
-  >([])
-  const [loading, setLoading] = useState(true)
+  >([]);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     getProjectPortalDataFn({ data: projectId })
       .then((res) => {
-        setProject(res.project)
-        setRequirements(res.requirements)
+        setProject(res.project);
+        setRequirements(res.requirements);
       })
-      .finally(() => setLoading(false))
-  }, [projectId])
+      .finally(() => setLoading(false));
+  }, [projectId]);
 
   if (loading) {
     return (
       <main className="mx-auto max-w-4xl px-6 py-12 text-sm text-slate-500">
         Generating build brief...
       </main>
-    )
+    );
   }
 
-  const verifiedReqs = requirements.filter(
-    (r) => r.status === 'verified' || r.status === 'waived',
-  )
-  const modules = Array.from(new Set(requirements.map((r) => r.module)))
+  const verifiedReqs = requirements.filter((r) => r.status === "verified" || r.status === "waived");
+  const modules = Array.from(new Set(requirements.map((r) => r.module)));
 
   return (
     <main className="mx-auto max-w-4xl px-6 py-10">
@@ -45,10 +43,10 @@ function BuildBriefPage() {
             Build Brief · Phase 6
           </p>
           <h1 className="mt-1 text-2xl font-bold text-slate-900">
-            {project?.name ?? 'Project'} — Build Brief
+            {project?.name ?? "Project"} — Build Brief
           </h1>
           <p className="mt-1 text-xs text-slate-500">
-            Generated from verified facts &amp; requirements only · Current Gate:{' '}
+            Generated from verified facts &amp; requirements only · Current Gate:{" "}
             <strong>{project?.current_gate}</strong>
           </p>
         </div>
@@ -85,7 +83,8 @@ function BuildBriefPage() {
           </h2>
           {verifiedReqs.length === 0 ? (
             <p className="text-xs text-slate-500">
-              No requirements verified yet. Verify items on the Blocker Board to populate this brief.
+              No requirements verified yet. Verify items on the Blocker Board to populate this
+              brief.
             </p>
           ) : (
             <ul className="divide-y text-xs">
@@ -102,5 +101,5 @@ function BuildBriefPage() {
         </section>
       </div>
     </main>
-  )
+  );
 }

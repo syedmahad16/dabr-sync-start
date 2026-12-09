@@ -1,9 +1,9 @@
-import { createFileRoute, Link } from '@tanstack/react-router'
-import { ShieldCheck, Sparkles, ClipboardCheck, ArrowRight } from 'lucide-react'
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { ShieldCheck, Sparkles, ClipboardCheck, ArrowRight } from "lucide-react";
 
-export const Route = createFileRoute('/')({
+export const Route = createFileRoute("/")({
   component: HomePage,
-})
+});
 
 function HomePage() {
   return (
@@ -81,5 +81,5 @@ function HomePage() {
         </div>
       </div>
     </main>
-  )
+  );
 }

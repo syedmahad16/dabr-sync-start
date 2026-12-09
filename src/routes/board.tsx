@@ -1,68 +1,68 @@
-import { createFileRoute, Link } from '@tanstack/react-router'
-import { useEffect, useState } from 'react'
-import { CheckCircle2, XCircle, ShieldAlert, ExternalLink } from 'lucide-react'
-import { getAdminBoardDataFn, verifyRequirementFn } from '@/server/checks'
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
+import { CheckCircle2, XCircle, ShieldAlert, ExternalLink } from "lucide-react";
+import { getAdminBoardDataFn, verifyRequirementFn } from "@/server/checks";
 
-export const Route = createFileRoute('/board')({
+export const Route = createFileRoute("/board")({
   component: AdminBlockerBoardPage,
-})
+});
 
 interface BoardProject {
-  id: string
-  name: string
-  current_gate: string
-  status: string
+  id: string;
+  name: string;
+  current_gate: string;
+  status: string;
 }
 
 interface BoardRequirement {
-  id: string
-  project_id: string
-  title: string
-  module: string
-  owner: 'client' | 'internal'
-  gate: string
-  blocks: string | null
-  status: string
+  id: string;
+  project_id: string;
+  title: string;
+  module: string;
+  owner: "client" | "internal";
+  gate: string;
+  blocks: string | null;
+  status: string;
 }
 
 function AdminBlockerBoardPage() {
-  const [projects, setProjects] = useState<BoardProject[]>([])
-  const [requirements, setRequirements] = useState<BoardRequirement[]>([])
-  const [loading, setLoading] = useState(true)
+  const [projects, setProjects] = useState<BoardProject[]>([]);
+  const [requirements, setRequirements] = useState<BoardRequirement[]>([]);
+  const [loading, setLoading] = useState(true);
 
   async function loadBoard() {
-    setLoading(true)
+    setLoading(true);
     try {
-      const data = await getAdminBoardDataFn()
-      setProjects(data.projects as BoardProject[])
-      setRequirements(data.requirements as BoardRequirement[])
+      const data = await getAdminBoardDataFn();
+      setProjects(data.projects as BoardProject[]);
+      setRequirements(data.requirements as BoardRequirement[]);
     } finally {
-      setLoading(false)
+      setLoading(false);
     }
   }
 
   useEffect(() => {
-    loadBoard()
-  }, [])
+    loadBoard();
+  }, []);
 
   async function handleAction(
     reqId: string,
     projectId: string,
-    action: 'verify' | 'reject' | 'waive',
+    action: "verify" | "reject" | "waive",
   ) {
-    let reason: string | undefined
-    if (action === 'reject') {
-      reason = window.prompt('Plain-language reason for rejection:') ?? undefined
-      if (!reason) return
-    } else if (action === 'waive') {
-      reason = window.prompt('Reason for waiving (logged with Mahad):') ?? undefined
-      if (!reason) return
+    let reason: string | undefined;
+    if (action === "reject") {
+      reason = window.prompt("Plain-language reason for rejection:") ?? undefined;
+      if (!reason) return;
+    } else if (action === "waive") {
+      reason = window.prompt("Reason for waiving (logged with Mahad):") ?? undefined;
+      if (!reason) return;
     }
 
     await verifyRequirementFn({
       data: { requirementId: reqId, projectId, action, reason },
-    })
-    await loadBoard()
+    });
+    await loadBoard();
   }
 
   if (loading) {
@@ -70,7 +70,7 @@ function AdminBlockerBoardPage() {
       <main className="mx-auto max-w-6xl px-6 py-12 text-sm text-slate-500">
         Loading blocker board...
       </main>
-    )
+    );
   }
 
   return (
@@ -94,15 +94,19 @@ function AdminBlockerBoardPage() {
 
       {projects.length === 0 ? (
         <div className="rounded-xl border border-dashed p-10 text-center text-sm text-slate-500">
-          No projects yet. Run an extraction in <Link to="/admin" className="underline">/admin</Link> first.
+          No projects yet. Run an extraction in{" "}
+          <Link to="/admin" className="underline">
+            /admin
+          </Link>{" "}
+          first.
         </div>
       ) : (
         <div className="space-y-8">
           {projects.map((proj) => {
-            const projReqs = requirements.filter((r) => r.project_id === proj.id)
+            const projReqs = requirements.filter((r) => r.project_id === proj.id);
             const openReqs = projReqs.filter(
-              (r) => r.status !== 'verified' && r.status !== 'waived',
-            )
+              (r) => r.status !== "verified" && r.status !== "waived",
+            );
             return (
               <section key={proj.id} className="rounded-xl border bg-white p-6 shadow-xs">
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b pb-3">
@@ -143,21 +147,21 @@ function AdminBlockerBoardPage() {
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() => handleAction(req.id, proj.id, 'verify')}
+                          onClick={() => handleAction(req.id, proj.id, "verify")}
                           className="inline-flex items-center gap-1 rounded bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700 hover:bg-emerald-100"
                         >
                           <CheckCircle2 className="h-3.5 w-3.5" /> Verify
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleAction(req.id, proj.id, 'reject')}
+                          onClick={() => handleAction(req.id, proj.id, "reject")}
                           className="inline-flex items-center gap-1 rounded bg-red-50 px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-100"
                         >
                           <XCircle className="h-3.5 w-3.5" /> Reject
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleAction(req.id, proj.id, 'waive')}
+                          onClick={() => handleAction(req.id, proj.id, "waive")}
                           className="inline-flex items-center gap-1 rounded bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-200"
                         >
                           <ShieldAlert className="h-3.5 w-3.5" /> Waive
@@ -167,10 +171,10 @@ function AdminBlockerBoardPage() {
                   ))}
                 </div>
               </section>
-            )
+            );
           })}
         </div>
       )}
     </main>
-  )
+  );
 }
