@@ -109,23 +109,35 @@ function AdminExtractionPage() {
       for (let i = 0; i < allChunks.length; i++) {
         const chunk = allChunks[i];
         setProgress(`Extracting chunk ${i + 1} of ${allChunks.length} (${chunk.sourceLabel})...`);
-        const res = await extractChunkFn({
-          data: {
+        try {
+          const res = await extractChunkFn({
+            data: {
+              chunkIndex: i,
+              text: chunk.text,
+              sourceLabel: chunk.sourceLabel,
+            },
+          });
+          rawResults.push(res);
+          res.modules_detected.forEach((m: string) => moduleSet.add(m));
+          allRawFacts.push(...res.facts);
+          if (res.proposed_questions?.length) {
+            allQuestions.push(...res.proposed_questions);
+          }
+        } catch (chunkErr) {
+          rawResults.push({
             chunkIndex: i,
-            text: chunk.text,
-            sourceLabel: chunk.sourceLabel,
-          },
-        });
-        rawResults.push(res);
-        res.modules_detected.forEach((m: string) => moduleSet.add(m));
-        allRawFacts.push(...res.facts);
-        if (res.proposed_questions?.length) {
-          allQuestions.push(...res.proposed_questions);
+            modules_detected: [],
+            facts: [],
+            proposed_questions: [],
+            contradictions: [],
+            rawResponse: `ERROR: ${chunkErr instanceof Error ? chunkErr.message : "Chunk failed"}`,
+            retries: 1,
+          });
         }
 
-        // 600ms pacing between sequential calls to avoid rate-limit retries
+        // 1200ms pacing between sequential calls to stay under Groq TPM/RPM limits
         if (i < allChunks.length - 1) {
-          await new Promise((r) => setTimeout(r, 600));
+          await new Promise((r) => setTimeout(r, 1200));
         }
       }
 

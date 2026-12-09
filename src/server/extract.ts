@@ -139,10 +139,11 @@ async function callGroqFallback(
   prompt: string,
   apiKey: string,
 ): Promise<{ text: string; retries: number }> {
-  const models = ["openai/gpt-oss-20b", "openai/gpt-oss-120b"];
+  const models = ["openai/gpt-oss-20b", "qwen/qwen3.8-27b", "openai/gpt-oss-120b"];
+  const backoff = [2000, 5000];
   let retries = 0;
   for (const model of models) {
-    for (let attempt = 0; attempt < 2; attempt++) {
+    for (let attempt = 0; attempt <= backoff.length; attempt++) {
       try {
         const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
           method: "POST",
@@ -150,7 +151,7 @@ async function callGroqFallback(
             "Content-Type": "application/json",
             Authorization: `Bearer ${apiKey}`,
           },
-          signal: AbortSignal.timeout(20000),
+          signal: AbortSignal.timeout(25000),
           body: JSON.stringify({
             model,
             temperature: 0.1,
@@ -166,24 +167,24 @@ async function callGroqFallback(
           const data = await res.json();
           return { text: data?.choices?.[0]?.message?.content ?? "{}", retries };
         }
-        if (res.status === 404) break;
-        if (res.status === 429 && attempt === 0) {
+        if (res.status === 404 || res.status === 400) break;
+        if (attempt < backoff.length) {
           retries++;
-          await sleep(2000);
+          await sleep(backoff[attempt]);
           continue;
         }
-        throw new Error(`Groq failed (${res.status}): ${await res.text()}`);
-      } catch (err) {
-        if (attempt === 0) {
+        break;
+      } catch {
+        if (attempt < backoff.length) {
           retries++;
-          await sleep(1500);
+          await sleep(backoff[attempt]);
           continue;
         }
-        throw err;
+        break;
       }
     }
   }
-  throw new Error("All Groq models returned 404");
+  throw new Error("Groq models exhausted after retries");
 }
 
 export const extractChunkFn = createServerFn({ method: "POST" })
