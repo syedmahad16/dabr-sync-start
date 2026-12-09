@@ -1,19 +1,15 @@
 import { defineConfig } from 'vite'
 import { tanstackStart } from '@tanstack/react-start/plugin/vite'
-import { nitro } from 'nitro/vite'
+import { cloudflare } from '@cloudflare/vite-plugin'
 import viteReact from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
 export default defineConfig({
   plugins: [
-    tailwindcss(),
+    cloudflare({ viteEnvironment: { name: 'ssr' } }),
     tanstackStart(),
-    nitro(),
     viteReact(),
+    tailwindcss(),
   ],
-  resolve: {
-    alias: {
-      '@': '/src',
-    },
-  },
+  resolve: { alias: { '@': '/src' } },
 })
