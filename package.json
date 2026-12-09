@@ -49,7 +49,7 @@
     "embla-carousel-react": "^8.6.0",
     "input-otp": "^1.5.0",
     "lucide-react": "^0.511.0",
-    "nitro": "^3.0.0-alpha.1",
+    "nitro": "^3.0.261103-rc",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.1.0",
     "react-day-picker": "9",
@@ -74,6 +74,6 @@
     "tailwindcss": "^4.1.7",
     "typescript": "^5.8.3",
     "typescript-eslint": "^8.33.1",
-    "vite": "^6.3.5"
+    "vite": "^8.4.2"
   }
 }
