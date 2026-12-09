@@ -1,0 +1,3 @@
+[install]
+# Bun configuration for GHL AI Studio / GitHub sync compatibility
+linker = "hoisted"
