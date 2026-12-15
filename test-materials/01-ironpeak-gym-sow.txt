@@ -1,0 +1,48 @@
+SCOPE OF WORK — TEST: IronPeak Fitness (2 locations)
+Prepared by DABR for IronPeak Fitness LLC
+Date: 2 December 2026
+
+1. OVERVIEW
+IronPeak Fitness runs two strength-and-conditioning gyms (Austin – South Lamar and Round Rock). Front desk misses roughly 30% of inbound calls during peak class times (6–9am, 5–8pm). DABR will deploy a Voice AI receptionist on both locations, connect it to the gym's booking software so callers can book an intro session, and set up SMS follow-up from GoHighLevel.
+
+2. DELIVERABLES
+2.1 Voice AI receptionist
+- One AI agent per location answering inbound calls 24/7.
+- Answers FAQs (pricing tiers, class schedule, parking, childcare, freeze/cancel policy).
+- Books free intro sessions ("First Rep" 45-minute assessment) directly into the booking platform.
+- Transfers to a human for: billing disputes, cancellations, injuries/medical questions, and anyone who asks for a person.
+- After-hours: take a message and text the caller a booking link.
+- Call summary sent to location managers after every call.
+
+2.2 SMS / A2P
+- Register IronPeak for A2P 10DLC through the GHL LC Phone.
+- Missed-call text back (both locations).
+- Intro-session reminders (24h and 2h before).
+- No-show follow-up 3-message sequence.
+- Estimated volume: "a few thousand a month".
+
+2.3 Booking integration
+- Connect Voice AI + GHL to the gym's member management / booking system so the AI can see open intro slots and create the booking.
+- Client currently uses "the gym app" — platform to be confirmed (possibly Mindbody or Glofox; the Round Rock location was acquired in 2025 and may still be on a different system).
+
+2.4 GoHighLevel set-up (light)
+- Sub-account set up under the DABR agency.
+- One pipeline: "Intro Session" (New Lead → Booked → Showed → Joined / Lost).
+- Lead capture form for the website (embed provided to client's web person).
+- Import of existing leads from a spreadsheet the client keeps (approx. 1,800 rows).
+
+3. CLIENT RESPONSIBILITIES
+- Provide access to phone system, booking platform, and GHL.
+- Provide business details for A2P registration.
+- Review and approve AI script.
+
+4. PHONE NUMBERS
+- AI will answer on the main gym numbers. Fallback to front desk.
+- South Lamar main: (512) 555-0142
+- Round Rock main: (512) 555-0187
+
+5. TIMELINE
+Go-live target: 3 weeks from kickoff. A2P carrier approval can take 1–3 weeks and is outside DABR's control.
+
+6. FEES
+Setup $3,500. Monthly $650 + usage (Voice minutes, SMS segments, LC Phone numbers billed at cost).

@@ -1,78 +1,996 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
+import {
+  AlertCircle,
+  ArrowRight,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  Clock,
+  Hourglass,
+  KeyRound,
+  Loader2,
+  Lock,
+  ShieldCheck,
+  Sparkles,
+} from "lucide-react";
+import { BrandMark } from "@/components/app/app-shell";
+import { askClientHelp, ClientHelp } from "@/components/app/client-help";
+import { clientContent, clientText } from "@/lib/client-brand";
+import { ErrorBlock, LoadingBlock, ProgressRing } from "@/components/app/bits";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Label } from "@/components/ui/label";
+import { cn } from "@/lib/utils";
+import { getProjectPortalDataFn, submitRequirementFn } from "@/functions/projects";
+import {
+  computeProgress,
+  FEATURE_LABELS,
+  GATE_LABELS,
+  gateIndex,
+  isActionable,
+  type GateKey,
+} from "@/lib/domain";
+import {
+  fillSteps,
+  getRequirementContent,
+  parseGroup,
+  validateField,
+  type RequirementField,
+} from "@/lib/requirement-content";
+import { latestBy, type EvidenceRow, type ProjectRow, type RequirementRow } from "@/lib/types";
 
 export const Route = createFileRoute("/portal/$projectId")({
-  head: ({ params }) => ({
-    meta: [
-      { title: `Project ${params.projectId} — DABR Onboarding` },
-      {
-        name: "description",
-        content: `Portal view for project ${params.projectId}. The id is read from the URL path, so deep links and refreshes resolve.`,
-      },
-      { property: "og:title", content: `Project ${params.projectId} — DABR Onboarding` },
-      {
-        property: "og:description",
-        content: `Portal view for project ${params.projectId}. The id is read from the URL path, so deep links and refreshes resolve.`,
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-    ],
-  }),
-  component: PortalPage,
+  component: ClientPortalPage,
 });
 
-function PortalPage() {
+const OPEN = new Set(["requested", "not_started", "rejected"]);
+
+/**
+ * Rulebook approvals of built work (script, copy, design...) need something to
+ * look at. Until DABR shares it (requirement description), they wait on us.
+ */
+function awaitingOurDraft(r: RequirementRow): boolean {
+  return (
+    r.type === "approval" &&
+    Boolean(r.template_key) &&
+    !r.template_key!.startsWith("core.") &&
+    !(r.description ?? "").trim()
+  );
+}
+
+/** Pre-fills an answer from what we already know, so the client only checks it. */
+function prefillFor(req: RequirementRow, facts: Map<string, string>): Record<string, string> {
+  const name = (facts.get("core.contact_name") ?? "")
+    .replace(/^(dr|mr|mrs|ms|miss|mx|prof)\.?\s+/i, "")
+    .trim()
+    .split(/\s+/);
+  const legal = facts.get("a2p.legal_name");
+  const brand = facts.get("a2p.dba") ?? facts.get("core.business_name");
+  const pick = (o: Record<string, string | undefined>) =>
+    Object.fromEntries(Object.entries(o).filter(([, v]) => v && v.trim())) as Record<
+      string,
+      string
+    >;
+  switch (req.template_key) {
+    case "core.contact_confirmed":
+      return pick({
+        contact_first_name: name[0],
+        contact_last_name: name.slice(1).join(" "),
+        contact_email: facts.get("core.contact_email"),
+        contact_phone: facts.get("core.contact_phone"),
+      });
+    case "a2p.registration_data":
+      return pick({ friendly_name: brand, legal_name: legal, ein: facts.get("a2p.ein_number") });
+    case "a2p.dba_confirmed":
+      return pick({ brand_name: brand, legal_name: legal });
+    case "domain.registrar_identified":
+      return pick({ domain: facts.get("domain.url") });
+    case "booking.platform_identified": {
+      // One entry per platform the scope names, e.g. "Vagaro".
+      const names = (facts.get("booking.platform") ?? "")
+        .replace(/\([^)]*\)/g, "")
+        .split(/[,;/]| and /)
+        .map((x) => x.trim())
+        .filter((x) => x && !/^(unknown|not sure|tbc|tbd|none|no)\b/i.test(x));
+      return names.length
+        ? { platforms: JSON.stringify(names.map((platform) => ({ location: "", platform }))) }
+        : {};
+    }
+    default:
+      return {};
+  }
+}
+
+/** Same detail under another name in a different step. */
+const ANSWER_ALIASES: Record<string, string[]> = {
+  brand_name: ["friendly_name"],
+  friendly_name: ["brand_name"],
+};
+
+/**
+ * Fills boxes this client already answered in another step (same field key),
+ * e.g. the legal name from the A2P step. Lists (groups) aren't copied.
+ */
+function fromEarlierAnswers(
+  fields: RequirementField[],
+  answers: Map<string, string>,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const f of fields) {
+    if (f.inputType === "group") continue;
+    const v = [f.key, ...(ANSWER_ALIASES[f.key] ?? [])]
+      .map((k) => answers.get(k))
+      .find((x) => x && x.trim());
+    if (v) out[f.key] = v;
+  }
+  return out;
+}
+
+const fieldError = validateField;
+
+function ClientPortalPage() {
   const { projectId } = Route.useParams();
+  const query = useQuery({
+    queryKey: ["portal", projectId],
+    queryFn: () => getProjectPortalDataFn({ data: projectId }),
+  });
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [showDone, setShowDone] = useState(false);
+  const [showAllComing, setShowAllComing] = useState(false);
+
+  const view = useMemo(() => {
+    if (!query.data?.project) return null;
+    const reqs = query.data.requirements as RequirementRow[];
+    const progress = computeProgress(reqs);
+    const client = reqs.filter((r) => r.owner === "client");
+    // Within a stage: core basics first, then questions/decisions (e.g. "which
+    // registrar?") before the access they lead to, then files, then access.
+    const TYPE_RANK: Record<string, number> = {
+      info: 1,
+      decision: 1,
+      approval: 1,
+      file: 2,
+      access: 3,
+    };
+    const MODULE_ORDER = [
+      "core",
+      "a2p",
+      "voice_ai",
+      "ai_chat",
+      "booking",
+      "website",
+      "domain",
+      "ghl_buildout",
+    ];
+    const sortKey = (r: RequirementRow) =>
+      (r.status === "rejected" ? 0 : 1) * 10_000 +
+      gateIndex(r.gate) * 1_000 +
+      (r.module === "core" ? 0 : (TYPE_RANK[r.type] ?? 4)) * 100 +
+      Math.max(0, MODULE_ORDER.indexOf(r.module)) * 10 +
+      (r.source === "custom" ? 1 : 0);
+    const todo = client
+      .filter((r) => OPEN.has(r.status) && isActionable(r, progress) && !awaitingOurDraft(r))
+      .sort((a, b) => sortKey(a) - sortKey(b));
+    const preparing = client.filter(
+      (r) => OPEN.has(r.status) && isActionable(r, progress) && awaitingOurDraft(r),
+    );
+    const comingUp = client
+      .filter((r) => OPEN.has(r.status) && !isActionable(r, progress))
+      .sort((a, b) => gateIndex(a.gate) - gateIndex(b.gate));
+    const facts = new Map(
+      ((query.data.facts ?? []) as Array<{ fact_key: string; value: string }>).map((f) => [
+        f.fact_key,
+        f.value,
+      ]),
+    );
+    const evidence = latestBy(query.data.evidence as EvidenceRow[]);
+    // What the client already told us in other steps (newest wins), so a detail
+    // like the legal name or EIN is never typed twice.
+    const answers = new Map<string, string>();
+    const byOldest = [...evidence.entries()].sort((a, b) =>
+      a[1].created_at.localeCompare(b[1].created_at),
+    );
+    for (const [reqId, ev] of byOldest) {
+      if (reqs.find((r) => r.id === reqId)?.status === "rejected") continue;
+      for (const [k, v] of Object.entries(ev.payload?.fields ?? {}))
+        if (typeof v === "string" && v.trim()) answers.set(k, v);
+    }
+    const isStuck = (r: RequirementRow) =>
+      Boolean((evidence.get(r.id)?.payload as { stuck?: boolean } | undefined)?.stuck);
+    const submitted = client.filter((r) => r.status === "submitted");
+    // "I can't do this yet" answers are waiting on DABR to help, not under review.
+    const helping = submitted.filter(isStuck);
+    const inReview = submitted.filter((r) => !isStuck(r));
+    const done = client.filter((r) => r.status === "verified" || r.status === "waived");
+    const waitingOnUs = reqs.filter(
+      (r) =>
+        r.owner === "internal" &&
+        r.type === "external_wait" &&
+        OPEN.has(r.status) &&
+        isActionable(r, progress),
+    );
+    return {
+      project: query.data.project as ProjectRow,
+      progress,
+      clientTotal: client.length,
+      todo,
+      preparing,
+      comingUp,
+      inReview,
+      helping,
+      facts,
+      answers,
+      done,
+      waitingOnUs,
+      evidence,
+    };
+  }, [query.data]);
+
+  const current = view?.todo.find((r) => r.id === selectedId) ?? view?.todo[0] ?? null;
+
+  if (query.isLoading) {
+    return (
+      <PortalFrame>
+        <LoadingBlock label="Loading your onboarding…" />
+      </PortalFrame>
+    );
+  }
+  if (query.error || !view) {
+    return (
+      <PortalFrame>
+        <ErrorBlock
+          error={
+            query.error ??
+            new Error("We couldn't find this onboarding. Please check the link you were sent.")
+          }
+          onRetry={query.error ? () => query.refetch() : undefined}
+        />
+      </PortalFrame>
+    );
+  }
+
+  const doneCount = view.done.length;
+  const pct = view.clientTotal ? (doneCount / view.clientTotal) * 100 : 0;
 
   return (
-    <div className="space-y-8">
+    <PortalFrame>
+      {/* Hero */}
+      <section className="relative overflow-hidden rounded-2xl border bg-card p-6 shadow-card sm:p-8">
+        <div className="bg-grid pointer-events-none absolute inset-0 opacity-60 [mask-image:linear-gradient(to_bottom,black,transparent)]" />
+        <div className="relative flex flex-wrap items-center gap-6">
+          <ProgressRing value={pct} size={84} stroke={8} />
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium text-muted-foreground">
+              Your <span className="font-accent text-base">onboarding</span>
+            </p>
+            <h1 className="mt-1 text-3xl font-semibold tracking-tight sm:text-4xl">
+              {view.project.name}
+            </h1>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {view.todo.length === 0
+                ? "Nothing needs you right now."
+                : `${view.todo.length} step${view.todo.length === 1 ? "" : "s"} need${view.todo.length === 1 ? "s" : ""} you · ${doneCount} of ${view.clientTotal} done`}
+            </p>
+          </div>
+        </div>
+        {view.progress.features.length > 0 && (
+          <div className="relative mt-6 flex flex-wrap gap-2 border-t pt-4">
+            {view.progress.features.map((f) => (
+              <span
+                key={f.feature}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium",
+                  f.ready ? "border-success/30 bg-success-soft text-success" : "bg-card",
+                )}
+              >
+                {f.ready ? (
+                  <Check className="h-3 w-3" />
+                ) : (
+                  <Clock className="h-3 w-3 text-muted-foreground" />
+                )}
+                {clientText(FEATURE_LABELS[f.feature] ?? f.feature)}
+                <span className="font-normal text-muted-foreground">
+                  {f.ready ? "ready" : "in progress"}
+                </span>
+              </span>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
+        {/* Current step */}
+        <div>
+          {current && (
+            <ClientHelp
+              projectId={projectId}
+              requirementId={current.id}
+              stepTitle={current.title}
+            />
+          )}
+          {current ? (
+            <StepForm
+              key={current.id}
+              req={current}
+              projectId={projectId}
+              previous={view.evidence.get(current.id)}
+              remaining={view.todo.length}
+              facts={view.facts}
+              answers={view.answers}
+              onDone={async () => {
+                // Move on to the step after this one, not back to the top of the list
+                // (a step that was sent back would otherwise grab focus every time).
+                const i = view.todo.findIndex((r) => r.id === current.id);
+                const after = view.todo.slice(i + 1).concat(view.todo.slice(0, i));
+                setSelectedId(after[0]?.id ?? null);
+                await query.refetch();
+              }}
+            />
+          ) : (
+            <div className="rounded-2xl border border-success/30 bg-success-soft p-8 text-center animate-fade-up">
+              <CheckCircle2 className="mx-auto h-10 w-10 text-success" />
+              <h2 className="mt-3 text-2xl font-semibold">
+                You&apos;re all <span className="font-accent">caught up.</span>
+              </h2>
+              <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">
+                {view.inReview.length + view.helping.length > 0
+                  ? "We're reviewing what you sent. You'll hear from us as soon as the next step is ready."
+                  : view.comingUp.length > 0
+                    ? "The next steps unlock as your build moves forward. We'll let you know."
+                    : "Everything we need from you is done. Thank you!"}
+              </p>
+            </div>
+          )}
+        </div>
+
+        {/* Step list */}
+        <aside className="space-y-4">
+          {view.todo.length > 0 && (
+            <StepGroup title="To do" count={view.todo.length}>
+              {view.todo.map((r) => (
+                <button
+                  key={r.id}
+                  type="button"
+                  onClick={() => setSelectedId(r.id)}
+                  className={cn(
+                    "flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm transition-colors",
+                    current?.id === r.id ? "bg-brand-soft text-primary" : "hover:bg-muted",
+                  )}
+                >
+                  {r.status === "rejected" ? (
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-danger" />
+                  ) : (
+                    <span className="mt-1 h-3 w-3 shrink-0 rounded-full border-2 border-current opacity-60" />
+                  )}
+                  <span className="leading-snug">{r.title}</span>
+                </button>
+              ))}
+            </StepGroup>
+          )}
+
+          {view.helping.length > 0 && (
+            <StepGroup title="We're helping you with" count={view.helping.length}>
+              {view.helping.map((r) => (
+                <div key={r.id} className="px-2.5 py-2 text-sm text-muted-foreground">
+                  <div className="flex items-start gap-2.5">
+                    <Clock className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                    <span className="leading-snug">{r.title}</span>
+                  </div>
+                  <p className="mt-1 pl-6.5 text-xs">
+                    You told us what&apos;s in the way. We&apos;ll come back with the next step.
+                  </p>
+                </div>
+              ))}
+            </StepGroup>
+          )}
+
+          {view.inReview.length > 0 && (
+            <StepGroup title="We're reviewing" count={view.inReview.length}>
+              {view.inReview.map((r) => (
+                <div
+                  key={r.id}
+                  className="flex items-start gap-2.5 px-2.5 py-2 text-sm text-muted-foreground"
+                >
+                  <Hourglass className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
+                  <span className="leading-snug">{r.title}</span>
+                </div>
+              ))}
+            </StepGroup>
+          )}
+
+          {view.preparing.length > 0 && (
+            <StepGroup title="We're preparing for your review" count={view.preparing.length}>
+              {view.preparing.map((r) => (
+                <div key={r.id} className="px-2.5 py-2 text-sm text-muted-foreground">
+                  <div className="flex items-start gap-2.5">
+                    <Hourglass className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span className="leading-snug">{r.title}</span>
+                  </div>
+                  <p className="mt-1 pl-6.5 text-xs">
+                    You&apos;ll be able to approve this once we share it.
+                  </p>
+                </div>
+              ))}
+            </StepGroup>
+          )}
+
+          {view.waitingOnUs.length > 0 && (
+            <StepGroup title="Waiting on a third party" count={view.waitingOnUs.length}>
+              {view.waitingOnUs.map((r) => (
+                <div key={r.id} className="px-2.5 py-2 text-sm text-muted-foreground">
+                  <div className="flex items-start gap-2.5">
+                    <Clock className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span className="leading-snug">{r.title}</span>
+                  </div>
+                  <p className="mt-1 pl-6.5 text-xs">
+                    Not waiting on you. We&apos;ll update you when it clears.
+                  </p>
+                </div>
+              ))}
+            </StepGroup>
+          )}
+
+          {view.comingUp.length > 0 && (
+            <StepGroup title="Coming up" count={view.comingUp.length}>
+              {(showAllComing ? view.comingUp : view.comingUp.slice(0, 4)).map((r) => (
+                <div
+                  key={r.id}
+                  className="flex items-start gap-2.5 px-2.5 py-2 text-sm text-muted-foreground"
+                >
+                  <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 opacity-60" />
+                  <span className="leading-snug">
+                    {r.title}
+                    <span className="block text-[11px]">
+                      {GATE_LABELS[r.gate as GateKey]} stage
+                    </span>
+                  </span>
+                </div>
+              ))}
+              {view.comingUp.length > 4 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllComing((s) => !s)}
+                  className="px-2.5 py-1.5 text-xs font-medium text-primary"
+                >
+                  {showAllComing ? "Show less" : `Show ${view.comingUp.length - 4} more`}
+                </button>
+              )}
+            </StepGroup>
+          )}
+
+          {view.done.length > 0 && (
+            <div className="rounded-xl border bg-card shadow-card">
+              <button
+                type="button"
+                onClick={() => setShowDone((s) => !s)}
+                className="flex w-full items-center justify-between px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+              >
+                <span>Done · {view.done.length}</span>
+                <ChevronDown
+                  className={cn("h-4 w-4 transition-transform", showDone && "rotate-180")}
+                />
+              </button>
+              {showDone && (
+                <div className="border-t px-2 py-2">
+                  {view.done.map((r) => (
+                    <div
+                      key={r.id}
+                      className="flex items-start gap-2.5 px-2.5 py-1.5 text-sm text-muted-foreground"
+                    >
+                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" />
+                      <span className="leading-snug">{r.title}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </aside>
+      </div>
+    </PortalFrame>
+  );
+}
+
+function PortalFrame({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="min-h-screen">
+      <header className="border-b bg-card/80 backdrop-blur">
+        <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-3 sm:px-6">
+          <BrandMark />
+          <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+            <ShieldCheck className="h-4 w-4 text-success" /> We never ask for passwords
+          </span>
+        </div>
+      </header>
+      <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6">{children}</main>
+    </div>
+  );
+}
+
+function StepGroup({
+  title,
+  count,
+  children,
+}: {
+  title: string;
+  count: number;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="rounded-xl border bg-card shadow-card">
+      <div className="flex items-center justify-between px-4 pt-3 pb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+        <span>{title}</span>
+        <span>{count}</span>
+      </div>
+      <div className="px-2 pb-2">{children}</div>
+    </div>
+  );
+}
+
+function StepForm({
+  req,
+  projectId,
+  previous,
+  remaining,
+  facts,
+  answers,
+  onDone,
+}: {
+  req: RequirementRow;
+  projectId: string;
+  previous?: EvidenceRow;
+  remaining: number;
+  facts: Map<string, string>;
+  answers: Map<string, string>;
+  onDone: () => Promise<void>;
+}) {
+  const content = clientContent(
+    getRequirementContent(req.template_key, {
+      description: req.description,
+      fields: req.fields,
+      type: req.type,
+    }),
+  );
+  const steps = content.steps
+    ? fillSteps(content.steps, { platform: facts.get("booking.platform") })
+    : undefined;
+  const fields = content.fields ?? [];
+  const isAccess = req.type === "access";
+  const isApproval = req.type === "approval";
+  const usesFields = fields.length > 0 && !isAccess && !isApproval;
+
+  // When a step was sent back, start from what they sent last time.
+  const [values, setValues] = useState<Record<string, string>>(() =>
+    req.status === "rejected"
+      ? { ...(previous?.payload?.fields ?? {}) }
+      : { ...prefillFor(req, facts), ...fromEarlierAnswers(fields, answers) },
+  );
+  const [stuck, setStuck] = useState(false);
+  const [notes, setNotes] = useState(() =>
+    req.status === "rejected" ? (previous?.payload?.value ?? "") : "",
+  );
+  const [confirmed, setConfirmed] = useState(false);
+  const [touched, setTouched] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }, []);
+
+  const errors = usesFields
+    ? Object.fromEntries(fields.map((f) => [f.key, fieldError(f, values[f.key] ?? "")]))
+    : {};
+  const hasErrors = Object.values(errors).some(Boolean);
+  const canSubmit = stuck
+    ? notes.trim().length > 0
+    : usesFields
+      ? !hasErrors
+      : isAccess || isApproval
+        ? confirmed
+        : notes.trim().length > 0;
+
+  async function submit() {
+    setTouched(true);
+    if (!canSubmit) return;
+    setSubmitting(true);
+    try {
+      const kind = isAccess
+        ? "access_grant"
+        : isApproval
+          ? "approval"
+          : req.type === "file"
+            ? "file"
+            : "text";
+      const res = await submitRequirementFn({
+        data: {
+          requirementId: req.id,
+          projectId,
+          kind,
+          value: notes.trim() || (isAccess ? "Access granted" : isApproval ? "Approved" : ""),
+          fields: usesFields
+            ? Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v.trim()]))
+            : {},
+          stuck,
+        },
+      });
+      if (res.status === "rejected") {
+        const msg = res.checks.find((c) => c.result === "fail")?.message;
+        toast.error("Something needs fixing", { description: msg });
+      } else {
+        toast.success(
+          stuck
+            ? "Thanks, we'll help you with this."
+            : res.status === "verified"
+              ? "Approved, thank you!"
+              : "Sent! We'll review it shortly.",
+          {
+            description: remaining > 1 ? "Here's your next step." : undefined,
+          },
+        );
+      }
+      await onDone();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't send. Please try again.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="rounded-2xl border bg-card shadow-raised animate-fade-up">
+      <div className="border-b px-6 py-5">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="rounded-full bg-brand-soft px-2.5 py-0.5 font-medium text-primary">
+            Next step
+          </span>
+          {content.minutes && (
+            <span className="inline-flex items-center gap-1 text-muted-foreground">
+              <Clock className="h-3.5 w-3.5" /> About {content.minutes} min
+            </span>
+          )}
+          {req.blocks && (
+            <span className="text-muted-foreground">
+              · Unlocks your{" "}
+              <strong className="font-medium text-foreground">
+                {clientText(FEATURE_LABELS[req.blocks] ?? req.blocks)}
+              </strong>
+            </span>
+          )}
+        </div>
+        <h2 className="mt-3 text-xl font-semibold tracking-tight">{req.title}</h2>
+        {content.why && <p className="mt-1 text-sm text-muted-foreground">{content.why}</p>}
+        <button
+          type="button"
+          onClick={() => askClientHelp("What is this step asking for, and why do you need it?")}
+          className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline"
+        >
+          <Sparkles className="h-3.5 w-3.5" /> Not sure? Ask AI to explain this step
+        </button>
+      </div>
+
+      <div className="space-y-5 px-6 py-5">
+        {req.status === "rejected" && req.rejection_reason && (
+          <div className="flex items-start gap-2.5 rounded-lg border border-danger/20 bg-danger-soft p-3.5 text-sm text-danger">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <div>
+              <div className="font-medium">This needs another look</div>
+              <div className="mt-0.5 opacity-90">{req.rejection_reason}</div>
+            </div>
+          </div>
+        )}
+
+        {isApproval && content.review && (
+          <div className="rounded-lg border bg-muted/30 p-4">
+            <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-primary">
+              What you&apos;re approving
+            </div>
+            <div className="whitespace-pre-wrap text-sm leading-relaxed">
+              {content.review.split(/(https?:\/\/\S+)/g).map((part, i) =>
+                /^https?:\/\//.test(part) ? (
+                  <a
+                    key={i}
+                    href={part}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-primary underline"
+                  >
+                    {part}
+                  </a>
+                ) : (
+                  <span key={i}>{part}</span>
+                ),
+              )}
+            </div>
+          </div>
+        )}
+
+        {isAccess && steps && !stuck && (
+          <ol className="space-y-2.5">
+            {steps.map((s, i) => (
+              <li key={i} className="flex gap-3 text-sm">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold">
+                  {i + 1}
+                </span>
+                <span className="pt-0.5">{s}</span>
+              </li>
+            ))}
+          </ol>
+        )}
+
+        {stuck && (
+          <div className="space-y-1.5">
+            <Label htmlFor="stuck-notes">What&apos;s in the way?</Label>
+            <Textarea
+              id="stuck-notes"
+              rows={4}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="e.g. Our old web company has the login and isn't replying. / We don't know which app this is."
+              className={cn(touched && !notes.trim() && "border-danger")}
+            />
+            <p className="text-xs text-muted-foreground">
+              We&apos;ll get back to you with the easiest way forward. Nothing else is held up by
+              asking.
+            </p>
+          </div>
+        )}
+
+        {usesFields && !stuck && (
+          <div className="grid gap-x-4 gap-y-5 sm:grid-cols-2">
+            {fields.map((f) => (
+              <div key={f.key} className={cn("contents")}>
+                {f.section && (
+                  <h3 className="border-b pb-1.5 pt-2 text-xs font-semibold uppercase tracking-wider text-primary sm:col-span-2">
+                    {f.section}
+                  </h3>
+                )}
+                <div className={cn(!f.half && "sm:col-span-2")}>
+                  <FieldBlock
+                    field={f}
+                    value={values[f.key] ?? ""}
+                    onChange={(val) => setValues((v) => ({ ...v, [f.key]: val }))}
+                    error={touched ? errors[f.key] : null}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {!usesFields && !isAccess && !isApproval && !stuck && (
+          <div className="space-y-1.5">
+            <Label htmlFor="answer">Your answer</Label>
+            <Textarea
+              id="answer"
+              rows={5}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Type your answer, or paste links to files…"
+              className={cn(touched && !notes.trim() && "border-danger")}
+            />
+          </div>
+        )}
+
+        {(isAccess || isApproval) && !stuck && (
+          <label className="flex cursor-pointer items-start gap-3 rounded-lg border bg-muted/40 p-3.5 text-sm">
+            <input
+              type="checkbox"
+              checked={confirmed}
+              onChange={(e) => setConfirmed(e.target.checked)}
+              className="mt-0.5 h-4 w-4 accent-[var(--primary)]"
+            />
+            <span>
+              {isAccess
+                ? "I've added DABR with delegated access. I did not share my password."
+                : "I've reviewed this and I approve it."}
+            </span>
+          </label>
+        )}
+
+        {(isAccess || isApproval || usesFields) && !stuck && (
+          <div className="space-y-1.5">
+            <Label htmlFor="notes" className="text-muted-foreground">
+              Anything we should know? <span className="font-normal">(optional)</span>
+            </Label>
+            <Input
+              id="notes"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              className="h-10"
+            />
+          </div>
+        )}
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t bg-muted/30 px-6 py-4">
+        <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+          {isAccess ? (
+            <KeyRound className="h-3.5 w-3.5" />
+          ) : (
+            <ShieldCheck className="h-3.5 w-3.5" />
+          )}
+          {isAccess ? "We'll test the login ourselves" : "Checked by the DABR team"}
+        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          {!isApproval && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="lg"
+              onClick={() => {
+                setStuck((v) => !v);
+                setTouched(false);
+              }}
+            >
+              {stuck ? "Back to the form" : "I can't do this yet"}
+            </Button>
+          )}
+          <Button
+            onClick={submit}
+            disabled={submitting || (touched && !canSubmit)}
+            size="lg"
+            className="px-6"
+          >
+            {submitting ? <Loader2 className="animate-spin" /> : null}
+            {stuck
+              ? "Ask DABR for help"
+              : isAccess
+                ? "I've granted access"
+                : isApproval
+                  ? "Approve"
+                  : "Submit"}
+            {!submitting && <ArrowRight />}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function FieldBlock({
+  field: f,
+  value,
+  onChange,
+  error,
+  idPrefix = "f",
+}: {
+  field: RequirementField;
+  value: string;
+  onChange: (v: string) => void;
+  error?: string | null;
+  idPrefix?: string;
+}) {
+  const id = `${idPrefix}-${f.key}`;
+  if (f.inputType === "group") {
+    return <GroupField field={f} value={value} onChange={onChange} error={error} />;
+  }
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={id} className="text-sm">
+        {f.label}
+        {f.optional && <span className="ml-1 font-normal text-muted-foreground">(optional)</span>}
+      </Label>
+      {f.hint && <p className="-mt-0.5 text-xs text-muted-foreground">{f.hint}</p>}
+      {f.inputType === "choice" && f.options?.length ? (
+        <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={f.label}>
+          {f.options.map((o) => (
+            <button
+              key={o}
+              type="button"
+              role="radio"
+              aria-checked={value === o}
+              onClick={() => onChange(o)}
+              className={cn(
+                "rounded-lg border px-3.5 py-2 text-sm transition-colors",
+                value === o
+                  ? "border-primary bg-brand-soft font-medium text-primary"
+                  : "bg-card hover:bg-muted",
+                error && !value && "border-danger",
+              )}
+            >
+              {o}
+            </button>
+          ))}
+        </div>
+      ) : f.inputType === "textarea" ? (
+        <Textarea
+          id={id}
+          rows={3}
+          value={value}
+          placeholder={f.placeholder}
+          onChange={(e) => onChange(e.target.value)}
+          aria-invalid={Boolean(error)}
+          className={cn(error && "border-danger")}
+        />
+      ) : (
+        <Input
+          id={id}
+          type={f.inputType === "url" ? "text" : f.inputType}
+          inputMode={f.inputType === "url" ? "url" : undefined}
+          value={value}
+          placeholder={f.placeholder ?? (f.inputType === "url" ? "https://" : undefined)}
+          onChange={(e) => onChange(e.target.value)}
+          aria-invalid={Boolean(error)}
+          className={cn("h-10", error && "border-danger")}
+        />
+      )}
+      {error && <p className="text-xs text-danger">{error}</p>}
+    </div>
+  );
+}
+
+/** A repeatable list: one card per entry, each with its own labelled boxes, plus "Add another". */
+function GroupField({
+  field: f,
+  value,
+  onChange,
+  error,
+}: {
+  field: RequirementField;
+  value: string;
+  onChange: (v: string) => void;
+  error?: string | null;
+}) {
+  const parsed = parseGroup(value);
+  const items = parsed.length > 0 ? parsed : [{}];
+  const label = f.itemLabel ?? "Entry";
+  const save = (next: Array<Record<string, string>>) => onChange(JSON.stringify(next));
+
+  return (
+    <div className="space-y-3">
       <div>
-        <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted-foreground">
-          Portal
-        </p>
-        <h1 className="mt-3 text-3xl font-semibold tracking-tight">Project detail</h1>
-        <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">
-          This page was rendered from the URL path itself. Reload it, open it in a new tab, or paste
-          the link anywhere — the id below comes from the route params, not from client state.
-        </p>
+        <div className="text-sm font-medium">{f.label}</div>
+        {f.hint && <p className="text-xs text-muted-foreground">{f.hint}</p>}
       </div>
-
-      <div className="rounded-lg border border-border bg-card p-6 text-card-foreground">
-        <p className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">
-          projectId
-        </p>
-        <p
-          data-testid="project-id"
-          className="mt-2 font-mono text-2xl font-medium tracking-tight break-all"
-        >
-          {projectId}
-        </p>
-        <p className="mt-4 text-sm text-muted-foreground">
-          Resolved from <code className="font-mono text-foreground">/portal/$projectId</code>
-        </p>
-      </div>
-
-      <div className="flex flex-wrap gap-2">
-        <Link
-          to="/portal/$projectId"
-          params={{ projectId: "abc123" }}
-          className="inline-flex items-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
-        >
-          Load abc123
-        </Link>
-        <Link
-          to="/portal/$projectId"
-          params={{ projectId: "proj_9f42" }}
-          className="inline-flex items-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
-        >
-          Load proj_9f42
-        </Link>
-        <Link
-          to="/admin"
-          className="inline-flex items-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-        >
-          Go to admin
-        </Link>
-      </div>
+      {items.map((item, i) => (
+        <div key={i} className="rounded-xl border bg-muted/30 p-4">
+          <div className="mb-3 flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              {label} {i + 1}
+            </span>
+            {items.length > 1 && (
+              <button
+                type="button"
+                onClick={() => save(items.filter((_, j) => j !== i))}
+                className="text-xs font-medium text-muted-foreground hover:text-danger"
+              >
+                Remove
+              </button>
+            )}
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {(f.subfields ?? []).map((sf) => {
+              const subErr = error ? validateField(sf, item[sf.key] ?? "") : null;
+              return (
+                <div
+                  key={sf.key}
+                  className={cn(
+                    (sf.inputType === "textarea" || sf.inputType === "choice") && "sm:col-span-2",
+                  )}
+                >
+                  <FieldBlock
+                    field={sf}
+                    idPrefix={`${f.key}-${i}`}
+                    value={item[sf.key] ?? ""}
+                    error={subErr}
+                    onChange={(v) =>
+                      save(items.map((it, j) => (j === i ? { ...it, [sf.key]: v } : it)))
+                    }
+                  />
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+      <Button type="button" variant="outline" size="sm" onClick={() => save([...items, {}])}>
+        + Add another {label.toLowerCase()}
+      </Button>
+      {error && <p className="text-xs text-danger">{error}</p>}
     </div>
   );
 }

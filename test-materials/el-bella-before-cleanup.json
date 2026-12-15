@@ -1,0 +1,234 @@
+{
+  "taken_at": "2026-12-15T16:22:27.003Z",
+  "project_id": "78300e1e-b5ec-4be1-87e8-6bd87dea8d8e",
+  "note": "El Bella before the voice/repeat cleanup. Restore these rows' fields to undo.",
+  "requirements": [
+    {
+      "id": "93b56e50-78e8-4cbf-bdcb-b9bd86387f70",
+      "title": "Ring order and routing per location",
+      "module": "voice_ai",
+      "status": "requested",
+      "blocks": "voice",
+      "description": null,
+      "waiver_reason": null,
+      "waived_by": null
+    },
+    {
+      "id": "3db63159-f0ee-4176-a907-77ae0130acb8",
+      "title": "Notification recipients + test delivery",
+      "module": "voice_ai",
+      "status": "requested",
+      "blocks": null,
+      "description": null,
+      "waiver_reason": null,
+      "waived_by": null
+    },
+    {
+      "id": "3e79d8e4-3367-423e-a50b-e35be0419602",
+      "title": "Approve AI-to-human handoff rules",
+      "module": "voice_ai",
+      "status": "requested",
+      "blocks": "voice",
+      "description": null,
+      "waiver_reason": null,
+      "waived_by": null
+    },
+    {
+      "id": "9aa945bd-591e-41d4-99e0-8d4917a9d987",
+      "title": "Approve AI call script",
+      "module": "voice_ai",
+      "status": "requested",
+      "blocks": "voice",
+      "description": null,
+      "waiver_reason": null,
+      "waived_by": null
+    },
+    {
+      "id": "58140c54-e1cd-4ece-8648-1d7d6966af36",
+      "title": "Scripted test calls passed",
+      "module": "voice_ai",
+      "status": "requested",
+      "blocks": "voice",
+      "description": null,
+      "waiver_reason": null,
+      "waived_by": null
+    },
+    {
+      "id": "d4216ede-ac21-40f4-a488-7e095b5662a4",
+      "title": "Final go-live approval",
+      "module": "voice_ai",
+      "status": "requested",
+      "blocks": "voice",
+      "description": null,
+      "waiver_reason": null,
+      "waived_by": null
+    },
+    {
+      "id": "965193be-fcae-479a-9972-d58cebd2f832",
+      "title": "AI line + fallback line per location",
+      "module": "voice_ai",
+      "status": "submitted",
+      "blocks": "voice",
+      "description": null,
+      "waiver_reason": null,
+      "waived_by": null
+    },
+    {
+      "id": "f8b478cd-674e-4081-bd14-e455afb01c11",
+      "title": "Business hours and after-hours behaviour",
+      "module": "voice_ai",
+      "status": "requested",
+      "blocks": "voice",
+      "description": null,
+      "waiver_reason": null,
+      "waived_by": null
+    },
+    {
+      "id": "ee659563-ee42-4b07-8889-97f5429aaad6",
+      "title": "What the AI should know (services, prices, FAQs)",
+      "module": "voice_ai",
+      "status": "requested",
+      "blocks": "voice",
+      "description": null,
+      "waiver_reason": null,
+      "waived_by": null
+    },
+    {
+      "id": "5e880905-1f8c-43b9-88d5-1380429aa572",
+      "title": "When to transfer callers, and to whom",
+      "module": "voice_ai",
+      "status": "requested",
+      "blocks": "voice",
+      "description": null,
+      "waiver_reason": null,
+      "waived_by": null
+    },
+    {
+      "id": "b9eff4c7-8caa-4101-87f3-1b968b16a1b4",
+      "title": "Primary Contact Information",
+      "module": "ghl_buildout",
+      "status": "requested",
+      "blocks": "ghl",
+      "description": "Please provide the name, email, and phone number of the primary contact for this project.",
+      "waiver_reason": null,
+      "waived_by": null
+    },
+    {
+      "id": "2f4f65f3-1b1a-432b-86af-d99ec17ddf0b",
+      "title": "GHL Account Access",
+      "module": "ghl_buildout",
+      "status": "requested",
+      "blocks": "ghl",
+      "description": "To set up and configure the GHL buildout, we need access to your GHL account. Please invite DABR as a user or provide the necessary login details.",
+      "waiver_reason": null,
+      "waived_by": null
+    },
+    {
+      "id": "f0e014f1-69be-4d3e-a300-9ef3544317a6",
+      "title": "Business Details",
+      "module": "ghl_buildout",
+      "status": "requested",
+      "blocks": "ghl",
+      "description": "We need basic business information to set up your GHL account and integrations.",
+      "waiver_reason": null,
+      "waived_by": null
+    },
+    {
+      "id": "70976d3c-eab3-4a0f-aea9-3e37901649e2",
+      "title": "GHL Subaccount Access",
+      "module": "ghl_buildout",
+      "status": "requested",
+      "blocks": "ghl",
+      "description": "To transfer the project to your GHL subaccount, please invite our team as a delegated user.",
+      "waiver_reason": null,
+      "waived_by": null
+    },
+    {
+      "id": "bfd5b3c0-2138-40fa-9311-de4510486b06",
+      "title": "Vagaro API Credentials",
+      "module": "booking",
+      "status": "requested",
+      "blocks": "booking",
+      "description": "We need API credentials to connect Vagaro with GHL. Please add DABR as a user instead of sharing a password or key. If a key is needed, we'll send you a secure way to share it.",
+      "waiver_reason": null,
+      "waived_by": null
+    },
+    {
+      "id": "58893be5-1d7a-454e-a836-5fbf5f81ef26",
+      "title": "A2P Registration Details",
+      "module": "core",
+      "status": "submitted",
+      "blocks": null,
+      "description": "Please provide the information needed for carrier A2P registration, including legal name, EIN, entity type, full business address, authorized representative contact, detailed SMS use‑case descriptions, opt‑in/out mechanisms, and routing preferences.",
+      "waiver_reason": null,
+      "waived_by": null
+    },
+    {
+      "id": "9940e783-20ae-4c99-9dee-d438ae94ed28",
+      "title": "Delegated access to phone provider",
+      "module": "voice_ai",
+      "status": "requested",
+      "blocks": "voice",
+      "description": null,
+      "waiver_reason": null,
+      "waived_by": null
+    },
+    {
+      "id": "b5529ef1-b3a7-4da8-8621-d4b720229f61",
+      "title": "All A2P registration data (legal name + EIN + entity type + address + auth rep + use cases + opt-in details)",
+      "module": "a2p",
+      "status": "submitted",
+      "blocks": "sms",
+      "description": null,
+      "waiver_reason": null,
+      "waived_by": null
+    },
+    {
+      "id": "6f37aaf9-defe-4be4-b883-2a92bc9c99de",
+      "title": "Confirm scope summary",
+      "module": "core",
+      "status": "verified",
+      "blocks": null,
+      "description": "What we're setting up: Voice AI, GHL build-out, Booking, A2P / SMS.\n\nDeliverables:\n• Vagaro to GHL Contact & Booking Sync\n• 31,000 Contact Migration & Tagging\n• E-Signature Consent Waivers (4 Types)\n• Automated Waiver Delivery & Yearly Re-sign Logic\n• RingCentral Missed Call Text-Back (After-Hours)\n• New Lead Follow-up Sequence (Day 3 & 7)\n• Post-Visit Rebooking Reminder (4-Week Trigger)\n• El Bella Welcomes You Back Campaign (3 Tiers)\n• AI Text Assistant (Botox, Offers, FAQs)\n\nDetails we have from you:\n• Deliverables in scope (short list): 31; 000 Vagaro contacts moved into GHL; new Vagaro bookings now flow into GHL; online consent waivers with e-signatures; missed call text-back for after-hours calls; new-lead follow-up; AI text assistant; all moved to Manic Marketing account; Automation; AI Assistant; Post-visit Rebooking\n• Booking platform: Vagaro\n• External system to integrate with GHL: Vagaro, RingCentral\n• Contact list to import: Vagaro contacts\n\nAnything not listed here is outside this project. If something is missing or wrong, say so in the notes box instead of approving.",
+      "waiver_reason": null,
+      "waived_by": null
+    }
+  ],
+  "project_modules": [
+    {
+      "id": "b31f6744-8798-46d9-a2af-6e78f97381c1",
+      "project_id": "78300e1e-b5ec-4be1-87e8-6bd87dea8d8e",
+      "module_key": "core",
+      "enabled": true,
+      "created_at": "2026-12-15T15:46:53.333334+00:00"
+    },
+    {
+      "id": "c36b9abb-48ea-4bd3-ae80-957265ed07f0",
+      "project_id": "78300e1e-b5ec-4be1-87e8-6bd87dea8d8e",
+      "module_key": "voice_ai",
+      "enabled": true,
+      "created_at": "2026-12-15T15:46:53.333334+00:00"
+    },
+    {
+      "id": "d7218607-81cd-4648-ba0c-fd54e7a4f720",
+      "project_id": "78300e1e-b5ec-4be1-87e8-6bd87dea8d8e",
+      "module_key": "ghl_buildout",
+      "enabled": true,
+      "created_at": "2026-12-15T15:46:53.333334+00:00"
+    },
+    {
+      "id": "5cb5c1fe-cc5f-412a-900e-3d0c3a598754",
+      "project_id": "78300e1e-b5ec-4be1-87e8-6bd87dea8d8e",
+      "module_key": "booking",
+      "enabled": true,
+      "created_at": "2026-12-15T15:46:53.333334+00:00"
+    },
+    {
+      "id": "826457d8-e340-4fd8-b1e6-10446b718879",
+      "project_id": "78300e1e-b5ec-4be1-87e8-6bd87dea8d8e",
+      "module_key": "a2p",
+      "enabled": true,
+      "created_at": "2026-12-15T15:46:53.333334+00:00"
+    }
+  ]
+}

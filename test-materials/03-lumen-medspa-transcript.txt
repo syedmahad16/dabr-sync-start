@@ -1,0 +1,29 @@
+Fathom transcript — TEST: Lumen Aesthetics discovery (9 Dec 2026), 22 min
+Attendees: Mahad (DABR), Dr. Alana Reyes (owner), Kim (practice manager)
+
+Mahad: You said the human fallback is the clinic main line — that's 480-555-0110?
+Kim: Yes.
+Mahad: And that main line forwards to the AI after four rings.
+Kim: Right. So if nobody picks up it goes to the AI, and if the AI can't help it sends it back to us.
+Mahad: Back to the main line, which then forwards to the AI after four rings again...
+Kim: Oh. Hm. Is that a problem?
+Mahad: It can loop. We'll need a direct line or a staff mobile that doesn't forward.
+Kim: My cell maybe, 480-555-0163. But I'm not always there.
+
+Mahad: Boulevard — are you on the Enterprise plan? Their API access depends on the plan.
+Dr. Reyes: I have no idea. Kim?
+Kim: We're on... Premier? I'd have to check the bill.
+
+Mahad: Previous agency — do you have owner access to the GHL sub-account?
+Kim: We have a user login. They're the agency. We want to move the sub-account to you.
+Mahad: That needs a sub-account transfer from their agency to ours, which they have to approve, or we rebuild in a fresh sub-account and export the data.
+Dr. Reyes: They won't cooperate.
+
+Mahad: Meta ads?
+Kim: We run them ourselves now, through Business Manager. The old agency is still listed as an admin on it though.
+
+Mahad: The A2P rejections — do you have the rejection emails?
+Kim: Maybe? It said something about the website. I'll look.
+
+Mahad: Payments — Boulevard takes the deposit today.
+Dr. Reyes: Keep it in Boulevard. Patients already have cards on file there.

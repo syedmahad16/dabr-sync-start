@@ -1,0 +1,27 @@
+SCOPE OF WORK — TEST: Lumen Aesthetics (med spa, single location)
+Prepared by DABR — 8 December 2026
+
+Overview
+Lumen Aesthetics (Scottsdale, AZ) wants an AI receptionist that can answer questions about treatments and book consultations, plus a refreshed GHL setup. Lumen already has a GHL sub-account from a previous agency.
+
+Deliverables
+1. Voice AI + Chat AI
+   - Inbound voice agent on a NEW number (to be bought in GHL) that will be published on Google Business Profile and the website. Existing main line (480) 555-0110 forwards to the AI after 4 rings.
+   - Website chat widget using the same knowledge base.
+   - Books consultations into the clinic's booking platform. Lumen uses Boulevard for appointments.
+   - Never gives medical advice; escalates to a nurse for anything clinical.
+   - Human fallback: the clinic main line.
+2. A2P / SMS
+   - A2P brand + campaign registration (previous agency's registration was rejected twice — reason unknown).
+   - Appointment reminders and post-treatment care texts.
+3. GHL clean-up
+   - Audit the existing sub-account (left over from previous agency). Rebuild the "Consult" pipeline. Remove unused workflows.
+   - Meta lead ads → GHL (they run Facebook/Instagram ads for Botox and filler promos).
+   - Review request after treatment.
+4. Payments
+   - $50 consultation deposit taken at booking (currently handled in Boulevard — confirm whether to keep it there or move to GHL/Stripe).
+
+Notes
+- Privacy and terms: "on the website" (https://lumenaesthetics.example/privacy).
+- HIPAA: client asked whether GHL is HIPAA compliant. DABR to advise; no PHI in SMS.
+- Previous agency still has Agency Admin on the sub-account and the Meta Business Manager. Relationship is not friendly.
