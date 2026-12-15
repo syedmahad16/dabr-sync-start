@@ -34,8 +34,8 @@ function AdminPage() {
           </p>
           <h1 className="mt-3 text-3xl font-semibold tracking-tight">Document tools</h1>
           <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">
-            The existing app reads uploaded PDFs in the browser, so this page proves the worker-based
-            parser still runs here.
+            The existing app reads uploaded PDFs in the browser, so this page proves the
+            worker-based parser still runs here.
           </p>
         </div>
         <Link

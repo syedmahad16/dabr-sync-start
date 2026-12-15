@@ -160,7 +160,11 @@ function RootComponent() {
               >
                 Home
               </Link>
-              <Link to="/admin" className={NAV_LINK_CLASS} activeProps={{ className: NAV_ACTIVE_CLASS }}>
+              <Link
+                to="/admin"
+                className={NAV_LINK_CLASS}
+                activeProps={{ className: NAV_ACTIVE_CLASS }}
+              >
                 Admin
               </Link>
               <Link

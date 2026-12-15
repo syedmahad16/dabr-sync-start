@@ -91,7 +91,9 @@ function Index() {
               {String(index + 1).padStart(2, "0")}
             </span>
             <h2 className="mt-2 text-sm font-semibold tracking-tight">{check.title}</h2>
-            <p className="mt-2 flex-1 text-sm leading-relaxed text-muted-foreground">{check.body}</p>
+            <p className="mt-2 flex-1 text-sm leading-relaxed text-muted-foreground">
+              {check.body}
+            </p>
             <a
               href={check.href}
               className="mt-4 font-mono text-[11px] uppercase tracking-widest text-foreground underline decoration-border underline-offset-4 transition-colors hover:decoration-foreground"

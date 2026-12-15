@@ -103,8 +103,10 @@ Server code reads them **inside a handler** with bracket notation: `process.env[
 - Public: `VITE_SUPABASE_URL` — **yes, any `VITE_`-prefixed variable is inlined into the browser
   bundle.** Never put a service key behind `VITE_`.
 
-Verified: `/api/health` reports `testSecretSet` from `process.env["TEST_SECRET"]` and never returns
-the value. At first test the secret was not configured, so it returned `false`.
+Verified end to end: before the secret existed `/api/health` returned `testSecretSet: false`; after
+adding `TEST_SECRET` through the builder's secret store the same endpoint returned
+`testSecretSet: true` with no restart, and the response body contains no secret value (grep for the
+name returns 0 matches).
 
 **11. Are secrets available in both preview and the published app?**
 Yes — the same store feeds both, and env is injected per request, so adding or updating a secret
@@ -183,8 +185,8 @@ Verified with Playwright against the running preview (1280×1800, headless Chrom
 - `/admin` — renders; uploaded a 3-page PDF and got **3 pages** from pdfjs-dist's worker.
 - `/portal/abc123` — opened **directly** in a fresh page (deep link) and again after a hard reload;
   both showed `abc123` read from the route params.
-- `/api/health` — HTTP 200 JSON: `testSecretSet`, Groq status `401`, `elapsedMs`; `?slow=1` returned
-  after 90.1 s.
+- `/api/health` — HTTP 200 JSON: `testSecretSet: true` (secret present, value never returned), Groq
+  status `401`, `elapsedMs`; `?slow=1` returned after 90.1 s.
 - Build warnings: none observed in the preview. The one background typecheck error found during the
   build (`<Link to="/portal/abc123">` — literal paths must use `to="/portal/$projectId"` with
   `params`) was fixed and re-verified; the production build log is in
@@ -192,3 +194,7 @@ Verified with Playwright against the running preview (1280×1800, headless Chrom
 
 **Not done on purpose:** no database, no login, no real API keys. `/api/health` is a public endpoint
 and only ever reports whether `TEST_SECRET` is set — never its value.
+
+**Git Sync:** the project (including this file) is ready to push, but connecting the GitHub repo is a
+builder-side action — open **More → Git Sync** in the builder and authorize the repository. Git
+commands are not available inside the sandbox, so the push itself happens from the builder.

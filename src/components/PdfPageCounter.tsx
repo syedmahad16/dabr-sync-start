@@ -71,7 +71,9 @@ export function PdfPageCounter() {
           Choose PDF
         </button>
         {state.fileName ? (
-          <span className="font-mono text-xs break-all text-muted-foreground">{state.fileName}</span>
+          <span className="font-mono text-xs break-all text-muted-foreground">
+            {state.fileName}
+          </span>
         ) : (
           <span className="text-xs text-muted-foreground">No file selected</span>
         )}
