@@ -13,6 +13,11 @@ import { useEffect, type ReactNode } from "react";
 import appCss from "../styles.css?url";
 import { reportVibeError } from "../lib/vibe-error-reporting";
 
+const NAV_LINK_CLASS =
+  "rounded-md px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground";
+const NAV_ACTIVE_CLASS =
+  "rounded-md px-3 py-1.5 text-sm bg-secondary text-secondary-foreground font-medium";
+
 function NotFoundComponent() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
@@ -78,15 +83,29 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "AI Studio App" },
-      { name: "description", content: "AI Studio Generated Project" },
-      { name: "author", content: "AI Studio" },
-      { property: "og:title", content: "AI Studio App" },
-      { property: "og:description", content: "AI Studio Generated Project" },
+      { title: "DABR Onboarding — Migration Test" },
+      {
+        name: "description",
+        content:
+          "A small full-stack starter that tests routing, server endpoints, secrets and browser PDF parsing before migrating an existing app.",
+      },
+      { name: "author", content: "DABR" },
+      { property: "og:title", content: "DABR Onboarding — Migration Test" },
+      {
+        property: "og:description",
+        content:
+          "A small full-stack starter that tests routing, server endpoints, secrets and browser PDF parsing before migrating an existing app.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
     links: [
+      { rel: "preconnect", href: "https://fonts.googleapis.com" },
+      { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
+      {
+        rel: "stylesheet",
+        href: "https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap",
+      },
       {
         rel: "stylesheet",
         href: appCss,
@@ -118,8 +137,53 @@ function RootComponent() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-      <Outlet />
+      <div className="grid-canvas min-h-screen bg-background text-foreground">
+        <header className="sticky top-0 z-20 border-b border-border bg-background/85 backdrop-blur">
+          <div className="mx-auto flex h-14 w-full max-w-5xl items-center justify-between gap-4 px-5">
+            <Link to="/" className="flex items-center gap-2.5">
+              <span className="grid size-7 place-items-center rounded-md bg-primary font-mono text-[11px] font-medium text-primary-foreground">
+                DB
+              </span>
+              <span className="flex items-baseline gap-2 text-sm font-semibold tracking-tight">
+                <span>DABR Onboarding</span>
+                <span className="hidden font-mono text-[11px] font-normal uppercase tracking-widest text-muted-foreground sm:inline">
+                  migration test
+                </span>
+              </span>
+            </Link>
+            <nav className="flex items-center gap-1">
+              <Link
+                to="/"
+                activeOptions={{ exact: true }}
+                className={NAV_LINK_CLASS}
+                activeProps={{ className: NAV_ACTIVE_CLASS }}
+              >
+                Home
+              </Link>
+              <Link to="/admin" className={NAV_LINK_CLASS} activeProps={{ className: NAV_ACTIVE_CLASS }}>
+                Admin
+              </Link>
+              <Link
+                to="/portal/$projectId"
+                params={{ projectId: "abc123" }}
+                className={NAV_LINK_CLASS}
+                activeProps={{ className: NAV_ACTIVE_CLASS }}
+              >
+                Portal
+              </Link>
+            </nav>
+          </div>
+        </header>
+        <main className="mx-auto w-full max-w-5xl px-5 py-10">
+          {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
+          <Outlet />
+        </main>
+        <footer className="mx-auto w-full max-w-5xl px-5 pb-10">
+          <p className="border-t border-border pt-4 font-mono text-[11px] uppercase tracking-widest text-muted-foreground">
+            TanStack Start · React 19 · Tailwind v4
+          </p>
+        </footer>
+      </div>
     </QueryClientProvider>
   );
 }
