@@ -198,3 +198,97 @@ and only ever reports whether `TEST_SECRET` is set — never its value.
 **Git Sync:** the project (including this file) is ready to push, but connecting the GitHub repo is a
 builder-side action — open **More → Git Sync** in the builder and authorize the repository. Git
 commands are not available inside the sandbox, so the push itself happens from the builder.
+
+---
+
+## G. Follow-up
+
+Measured on **2026-12-15** in the same preview sandbox. Same rule as above: `unknown` means it could
+not be measured here.
+
+**a. Do TypeScript type errors block the preview build or publishing?**
+
+No — type errors are **reported, not enforced**.
+
+- The build command is `vite build` only (`package.json` → `"build": "vite build"`). There is no
+  `tsc -b` step and no typecheck plugin in `vite.config.ts`; Vite strips types without checking them.
+  The same is true of `vite dev`, which serves the preview.
+- Direct evidence from this project's own log: a background check failed with three `TS2322` errors
+  (`[2026-12-15T16:50:02Z] background TypeScript check failed (generation 23)`), and the next entry
+  is `[2026-12-15T16:52:13Z] build OK`. The build succeeded with those errors present.
+- Deliberate probe: I added a temporary route containing `const wrong: number = "not a number"`,
+  loaded it in the preview and it rendered normally (`probe renders: not a number`), HTTP 200, no
+  console errors. The route was deleted afterwards. A type error cannot break the preview or the
+  build; it only produces diagnostics.
+
+**Is it safe to turn off `noPropertyAccessFromIndexSignature`, `noUncheckedIndexedAccess`,
+`exactOptionalPropertyTypes`?** Yes. All three are type-checking-only flags: they change nothing
+about emitted JavaScript, so runtime behaviour is identical with them on or off. Turning them off
+only removes diagnostics. Two caveats:
+
+- Keep the rest of `tsconfig.json` intact, especially `"paths": { "@/*": ["./src/*"] }` (the `@/`
+  alias) and `"types": ["vite/client"]`.
+- `noPropertyAccessFromIndexSignature` is why this starter writes `process.env["TEST_SECRET"]`
+  instead of `process.env.TEST_SECRET`. Turning it off makes dot access typecheck, but the runtime
+  rule is unchanged: read env **inside a handler**, never at module scope (module-scope reads are
+  `undefined` in the published runtime).
+
+**Would the builder or an AI agent "fix" type errors on its own after a sync?** The AI agent:
+likely yes. The typecheck result is fed back to the agent as a diagnostic, and the agent's standing
+behaviour is to resolve reported build/typecheck errors without asking first — in this project it did
+exactly that (the `TS2322` errors above were fixed unprompted). So with the three flags off, expect
+any remaining reported errors to still be acted on. If you want zero agent edits, land a commit that
+is type-clean under your own `tsconfig.json`. The builder's own behaviour is `unknown`.
+
+**b. Published app: wall-clock limit for a request that mostly waits on an outbound fetch (120 s)?**
+
+`unknown`. This project was never published, so the published runtime was never exercised. What *is*
+measured: in the **preview**, `GET /api/health?slow=1` held the request open for **90.1 s**
+(`elapsedMs: 90097`) and returned HTTP 200, and the outbound Groq call inside the same handler
+returned 401 normally — so 90 s of mostly-waiting is fine in the preview. Whether the published
+runtime allows 90–120 s is unverified; the cheap way to settle it is to publish once and call
+`/api/health?slow=1` on the published URL.
+
+**c. A pulled commit replaces most of `src/` — does anything else need to happen?**
+
+`src/routeTree.gen.ts` is regenerated automatically; nothing to do. Verified here: adding
+`src/routes/probe-check.tsx` made the plugin rewrite `routeTree.gen.ts` within about a second (new
+`import`, `id`, `path` and `FileRoutesByPath` entries), and deleting the file removed all of them
+again. It regenerates on `vite dev` and on `vite build`, so a fresh install/build produces it with no
+manual step. Never hand-edit it.
+
+What the incoming commit must keep or bring:
+
+- The load-bearing shell files, or the app will not boot: `src/router.tsx`, `src/routes/__root.tsx`
+  (must render `<Outlet />`), `src/server.ts`, `src/start.ts`, `src/styles.css`.
+- `tsconfig.json` `paths` for the `@/` alias, and `vite.config.ts` as-is — it wires the SSR entry and
+  the Worker build, so a `vite.config.ts` copied from another framework will break the build.
+- Every new npm dependency in `package.json` **and** `bun.lock`: the pull installs from the lockfile,
+  so an imported-but-unlocked package fails with `Cannot find module`.
+- Pages under `src/routes/` (not `src/pages/`), and no two files resolving to the same path.
+- Secrets stay in the builder's secret store — not in `.env`, not in any committed file.
+
+**d. Does anything on every pull overwrite or reformat our files?**
+
+In the repo itself: no. There are no git hooks (`.git/hooks` contains only samples), no `husky`, no
+`lint-staged`, and no `prepare` script — nothing runs on commit or pull. Prettier is configured
+(`.prettierrc`, printWidth 100) but only runs when someone calls `bun run format`; it is not wired to
+anything automatic. `routeTree.gen.ts` and `bun.lock` are listed in `.prettierignore`, so even a
+manual format leaves them alone.
+
+Two things are rewritten automatically, by design:
+
+- `src/routeTree.gen.ts` — on every dev run and every build (see c). Treat it as generated output.
+- Build artifacts: `dist/`, `.tanstack/`, `.wrangler/` — git-ignored, never committed.
+
+Whether the builder's own pull pipeline runs a formatter or re-adds template files (`AGENTS.md`,
+`.vibe/project.json`) is `unknown` from inside the project.
+
+**Dependency added for this follow-up**
+
+`@supabase/supabase-js@2.120.0` is now in `package.json` (`^2.120.0`) and `bun.lock`, and the preview
+still builds and serves. Cloud is **not** enabled, so `@/integrations/supabase/*` still does not
+exist — the app must create its own client: `createClient(import.meta.env["VITE_SUPABASE_URL"], …)`
+in the browser, and a server-side client created inside a handler for anything using
+`SUPABASE_SERVICE_ROLE_KEY`. Keep that key unprefixed and server-only; a `VITE_`-prefixed key is
+inlined into the browser bundle.
