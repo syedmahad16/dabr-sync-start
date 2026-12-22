@@ -1,0 +1,50 @@
+SCOPE OF WORK — TEST: ClearFlow Plumbing & Drain
+Client: ClearFlow Plumbing & Drain (Tampa, FL)
+Prepared by: DABR
+Date: 5 December 2026
+
+1. SUMMARY
+ClearFlow is a 9-truck residential plumbing company. They want a new website, their CRM moved into GoHighLevel, and automated follow-up so estimates don't go cold. They currently use Housecall Pro for dispatch and invoicing and want to keep it.
+
+2. WEBSITE
+- New 8-page website built in GHL Sites: Home, Services (Drain Cleaning, Water Heaters, Leak Detection, Repiping, Emergency 24/7), About, Service Areas, Reviews, Financing, Contact, Book Online.
+- Domain: clearflowtampa.com (existing). Website goes live on the main domain; the old site goes away.
+- Client to supply logo, truck photos and team photos.
+- Copywriting by DABR from a 30-minute interview.
+- Must include Privacy Policy and Terms (DABR templates).
+- "Book Online" page embeds a GHL calendar for estimate visits.
+
+3. CRM & PIPELINES (GoHighLevel)
+3.1 Pipelines
+- "Service Requests": New → Contacted → Scheduled → Completed → Invoiced
+- "Estimates (>$1,500)": Estimate Requested → Estimate Sent → Follow-up → Won / Lost
+- "Maintenance Plan": Prospect → Enrolled → Renewal Due → Renewed / Lapsed
+3.2 Workflows
+- Speed-to-lead: new web form or call → SMS + email within 60 seconds, assign to office manager.
+- Estimate follow-up: day 1, 3, 7, 14 after "Estimate Sent".
+- Review request after job "Completed" (Google review link).
+- Maintenance-plan renewal reminders 30 / 7 days before renewal.
+- Missed-call text back.
+3.3 Calendars
+- "Estimate Visit" (round-robin across 3 estimators, 60 min, Mon–Sat).
+- "Water Heater Consult" (one specialist).
+3.4 Forms
+- Contact / quote request form on the website.
+- Emergency request form (routes straight to on-call tech by SMS).
+3.5 Data
+- Import customer list from Housecall Pro (~6,400 customers) and the old Jobber export from 2022 (~2,100).
+- Keep Housecall Pro as the job/invoice system of record; sync "job completed" from Housecall Pro into GHL to trigger the review request.
+
+4. PAYMENTS
+- Financing page links to the client's existing financing partner (details TBC).
+- Online deposit for water-heater installs through GHL payments — Stripe account "probably exists, the bookkeeper set it up".
+
+5. SMS
+- A2P registration for the GHL number(s).
+- Existing business line (813) 555-0199 stays with the current carrier; DABR will provision a new GHL number for texting. Porting the main line is NOT included.
+
+6. EXCLUSIONS
+- Paid ads management, SEO beyond on-page basics, logo design.
+
+7. FEES
+Setup $5,800. Monthly $400 + usage.

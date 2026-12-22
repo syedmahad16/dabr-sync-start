@@ -1,180 +1,215 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
-import { CheckCircle2, XCircle, ShieldAlert, ExternalLink } from "lucide-react";
-import { getAdminBoardDataFn, verifyRequirementFn } from "@/server/checks";
+import { useQuery } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
+import { ArrowRight, ClipboardCheck, Inbox, Plus } from "lucide-react";
+import { AppShell, PageHeader } from "@/components/app/app-shell";
+import { EmptyState, ErrorBlock, LoadingBlock } from "@/components/app/bits";
+import { RequirementCard } from "@/components/app/requirement-card";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { getAdminBoardDataFn } from "@/server/checks";
+import { computeProgress, gateIndex, isActionable, isCleared } from "@/lib/domain";
+import {
+  groupBy,
+  latestBy,
+  type EvidenceRow,
+  type ProjectRow,
+  type RequirementRow,
+  type VerificationRow,
+} from "@/lib/types";
 
 export const Route = createFileRoute("/board")({
-  component: AdminBlockerBoardPage,
+  component: ReviewQueuePage,
 });
 
-interface BoardProject {
-  id: string;
-  name: string;
-  current_gate: string;
-  status: string;
-}
+const FILTERS = [
+  { key: "review", label: "Needs review" },
+  { key: "team", label: "Team tasks" },
+  { key: "rejected", label: "Sent back" },
+  { key: "client", label: "With client" },
+  { key: "open", label: "All open" },
+] as const;
+type FilterKey = (typeof FILTERS)[number]["key"];
 
-interface BoardRequirement {
-  id: string;
-  project_id: string;
-  title: string;
-  module: string;
-  owner: "client" | "internal";
-  gate: string;
-  blocks: string | null;
-  status: string;
-}
+function ReviewQueuePage() {
+  const query = useQuery({ queryKey: ["board"], queryFn: () => getAdminBoardDataFn() });
+  const [filter, setFilter] = useState<FilterKey>("review");
+  const [projectFilter, setProjectFilter] = useState<string>("all");
 
-function AdminBlockerBoardPage() {
-  const [projects, setProjects] = useState<BoardProject[]>([]);
-  const [requirements, setRequirements] = useState<BoardRequirement[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  async function loadBoard() {
-    setLoading(true);
-    try {
-      const data = await getAdminBoardDataFn();
-      setProjects(data.projects as BoardProject[]);
-      setRequirements(data.requirements as BoardRequirement[]);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  useEffect(() => {
-    loadBoard();
-  }, []);
-
-  async function handleAction(
-    reqId: string,
-    projectId: string,
-    action: "verify" | "reject" | "waive",
-  ) {
-    let reason: string | undefined;
-    if (action === "reject") {
-      reason = window.prompt("Plain-language reason for rejection:") ?? undefined;
-      if (!reason) return;
-    } else if (action === "waive") {
-      reason = window.prompt("Reason for waiving (logged with Mahad):") ?? undefined;
-      if (!reason) return;
-    }
-
-    await verifyRequirementFn({
-      data: { requirementId: reqId, projectId, action, reason },
-    });
-    await loadBoard();
-  }
-
-  if (loading) {
-    return (
-      <main className="mx-auto max-w-6xl px-6 py-12 text-sm text-slate-500">
-        Loading blocker board...
-      </main>
+  const data = useMemo(() => {
+    if (!query.data) return null;
+    const projects = query.data.projects as ProjectRow[];
+    const reqs = query.data.requirements as RequirementRow[];
+    const byProject = groupBy(reqs, (r) => r.project_id);
+    const progressByProject = new Map(
+      projects.map((p) => [p.id, computeProgress(byProject.get(p.id) ?? [])]),
     );
-  }
+
+    const matches: Record<FilterKey, (r: RequirementRow) => boolean> = {
+      review: (r) => r.status === "submitted",
+      team: (r) =>
+        r.owner === "internal" &&
+        !isCleared(r.status) &&
+        isActionable(r, progressByProject.get(r.project_id)!),
+      rejected: (r) => r.status === "rejected",
+      client: (r) =>
+        r.owner === "client" &&
+        (r.status === "requested" || r.status === "not_started") &&
+        isActionable(r, progressByProject.get(r.project_id)!),
+      open: (r) => !isCleared(r.status),
+    };
+
+    const counts = Object.fromEntries(
+      FILTERS.map((f) => [f.key, reqs.filter(matches[f.key]).length]),
+    ) as Record<FilterKey, number>;
+
+    const visible = reqs
+      .filter(matches[filter])
+      .filter((r) => projectFilter === "all" || r.project_id === projectFilter)
+      .sort((a, b) => gateIndex(a.gate) - gateIndex(b.gate));
+
+    return {
+      projects,
+      counts,
+      groups: projects
+        .map((p) => ({ project: p, reqs: visible.filter((r) => r.project_id === p.id) }))
+        .filter((g) => g.reqs.length > 0),
+      evidence: latestBy(query.data.evidence as EvidenceRow[]),
+      checks: groupBy(query.data.verifications as VerificationRow[], (v) => v.requirement_id),
+      facts: new Map(
+        Array.from(groupBy(query.data.facts ?? [], (f) => f.project_id).entries()).map(
+          ([pid, rows]) => [pid, new Map(rows.map((f) => [f.fact_key, f.value]))],
+        ),
+      ),
+    };
+  }, [query.data, filter, projectFilter]);
 
   return (
-    <main className="mx-auto max-w-6xl px-6 py-10">
-      <div className="mb-8 flex items-center justify-between border-b pb-5">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-            Admin · Phase 4
-          </p>
-          <h1 className="mt-1 text-2xl font-bold text-slate-900">
-            Blocker &amp; Verification Board
-          </h1>
-        </div>
-        <Link
-          to="/admin"
-          className="rounded-lg bg-slate-900 px-3 py-2 text-xs font-medium text-white hover:bg-slate-800"
-        >
-          + New Extraction
-        </Link>
-      </div>
+    <AppShell>
+      <PageHeader
+        eyebrow="Verification"
+        title={
+          <>
+            Review <span className="font-accent">queue.</span>
+          </>
+        }
+        description="“Client said they did it” never counts. Check each submission, then verify, send back, or waive with a reason."
+        actions={
+          <Button variant="outline" asChild>
+            <Link to="/admin">
+              <Plus /> New onboarding
+            </Link>
+          </Button>
+        }
+      />
 
-      {projects.length === 0 ? (
-        <div className="rounded-xl border border-dashed p-10 text-center text-sm text-slate-500">
-          No projects yet. Run an extraction in{" "}
-          <Link to="/admin" className="underline">
-            /admin
-          </Link>{" "}
-          first.
-        </div>
-      ) : (
-        <div className="space-y-8">
-          {projects.map((proj) => {
-            const projReqs = requirements.filter((r) => r.project_id === proj.id);
-            const openReqs = projReqs.filter(
-              (r) => r.status !== "verified" && r.status !== "waived",
-            );
-            return (
-              <section key={proj.id} className="rounded-xl border bg-white p-6 shadow-xs">
-                <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b pb-3">
-                  <div>
-                    <h2 className="text-lg font-semibold text-slate-900">{proj.name}</h2>
-                    <p className="text-xs text-slate-500">
-                      Current Gate: <strong>{proj.current_gate}</strong> · {openReqs.length} open
-                    </p>
-                  </div>
-                  <Link
-                    to="/portal/$projectId"
-                    params={{ projectId: proj.id }}
-                    className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+      {query.isLoading && <LoadingBlock label="Loading queue…" />}
+      {query.error && <ErrorBlock error={query.error} onRetry={() => query.refetch()} />}
+
+      {data && (
+        <div className="animate-fade-up">
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap gap-1 rounded-lg border bg-card p-1 shadow-card">
+              {FILTERS.map((f) => (
+                <button
+                  key={f.key}
+                  type="button"
+                  onClick={() => setFilter(f.key)}
+                  className={cn(
+                    "flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
+                    filter === f.key
+                      ? "bg-primary text-primary-foreground shadow-sm"
+                      : "text-muted-foreground hover:bg-muted",
+                  )}
+                >
+                  {f.label}
+                  <span
+                    className={cn(
+                      "rounded-full px-1.5 text-[10px] tabular-nums",
+                      filter === f.key ? "bg-white/20" : "bg-muted",
+                    )}
                   >
-                    Client Portal <ExternalLink className="h-3.5 w-3.5" />
-                  </Link>
-                </div>
+                    {data.counts[f.key]}
+                  </span>
+                </button>
+              ))}
+            </div>
+            {data.projects.length > 1 && (
+              <select
+                value={projectFilter}
+                onChange={(e) => setProjectFilter(e.target.value)}
+                className="h-9 rounded-lg border bg-card px-3 text-sm shadow-card"
+                aria-label="Filter by project"
+              >
+                <option value="all">All projects</option>
+                {data.projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
 
-                <div className="divide-y">
-                  {openReqs.slice(0, 10).map((req) => (
-                    <div
-                      key={req.id}
-                      className="flex flex-col gap-2 py-2.5 sm:flex-row sm:items-center sm:justify-between"
+          {data.projects.length === 0 ? (
+            <EmptyState
+              icon={<ClipboardCheck />}
+              title="No projects yet"
+              description="Run an onboarding first. Client submissions will show up here for review."
+              action={
+                <Button asChild>
+                  <Link to="/admin">
+                    <Plus /> New onboarding
+                  </Link>
+                </Button>
+              }
+            />
+          ) : data.groups.length === 0 ? (
+            <EmptyState
+              icon={<Inbox />}
+              title="Nothing here"
+              description={
+                filter === "review"
+                  ? "No client submissions are waiting for review. Nice."
+                  : "No requirements match this filter."
+              }
+            />
+          ) : (
+            <div className="space-y-8">
+              {data.groups.map(({ project, reqs }) => (
+                <section key={project.id}>
+                  <div className="mb-2 flex items-center justify-between">
+                    <h2 className="text-sm font-semibold">
+                      {project.name}
+                      <span className="ml-2 font-normal text-muted-foreground">{reqs.length}</span>
+                    </h2>
+                    <Link
+                      to="/projects/$projectId"
+                      params={{ projectId: project.id }}
+                      className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
                     >
-                      <div className="text-xs">
-                        <span className="font-medium text-slate-900">{req.title}</span>
-                        <div className="mt-0.5 flex items-center gap-2 text-slate-500">
-                          <span>gate: {req.gate}</span>
-                          <span>· owner: {req.owner}</span>
-                          <span>· status: {req.status}</span>
-                          {req.blocks && (
-                            <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
-                              blocks: {req.blocks}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => handleAction(req.id, proj.id, "verify")}
-                          className="inline-flex items-center gap-1 rounded bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700 hover:bg-emerald-100"
-                        >
-                          <CheckCircle2 className="h-3.5 w-3.5" /> Verify
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleAction(req.id, proj.id, "reject")}
-                          className="inline-flex items-center gap-1 rounded bg-red-50 px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-100"
-                        >
-                          <XCircle className="h-3.5 w-3.5" /> Reject
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleAction(req.id, proj.id, "waive")}
-                          className="inline-flex items-center gap-1 rounded bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-200"
-                        >
-                          <ShieldAlert className="h-3.5 w-3.5" /> Waive
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </section>
-            );
-          })}
+                      Open project <ArrowRight className="h-3.5 w-3.5" />
+                    </Link>
+                  </div>
+                  <div className="space-y-2">
+                    {reqs.map((r) => (
+                      <RequirementCard
+                        key={r.id}
+                        req={r}
+                        evidence={data.evidence.get(r.id)}
+                        checks={data.checks.get(r.id) ?? []}
+                        facts={data.facts.get(r.project_id)}
+                        onChanged={() => query.refetch()}
+                        defaultOpen={filter === "review"}
+                      />
+                    ))}
+                  </div>
+                </section>
+              ))}
+            </div>
+          )}
         </div>
       )}
-    </main>
+    </AppShell>
   );
 }

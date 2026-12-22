@@ -84,9 +84,12 @@ create table if not exists public.requirement_templates (
 create table if not exists public.requirements (
   id uuid primary key default gen_random_uuid(),
   project_id uuid not null references public.projects(id) on delete cascade,
-  template_key text not null references public.requirement_templates(template_key),
+  template_key text references public.requirement_templates(template_key), -- null for custom questions
   module text not null,
   title text not null,
+  description text,
+  fields jsonb not null default '[]',
+  source text not null default 'rulebook',
   type text not null,
   owner text not null check (owner in ('client', 'internal')),
   gate text not null,

@@ -1,139 +1,249 @@
 import { createServerFn } from "@tanstack/react-start";
-import { createClient } from "@supabase/supabase-js";
+import { z } from "zod";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { getServiceSupabase, logEvent, recomputeProjectGates } from "@/server/db";
+import { AUTOMATED_CHECKS } from "@/server/auto-checks";
+import { factsFromAnswer } from "@/lib/requirement-content";
+import { planRequirements, type RequirementTemplate } from "@/lib/rulebook-engine";
 
-function getServiceSupabase() {
-  const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process
-    ?.env;
-  const url = env?.VITE_SUPABASE_URL;
-  const key = env?.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) {
-    throw new Error("Supabase server credentials are not configured");
+/**
+ * When Mahad verifies an answer that settles a rulebook fact (the booking
+ * platform, a yes/no decision, the domain...), save it as a confirmed fact and
+ * add any requirements it unlocks. Never removes anything.
+ */
+async function syncFactsAndRulebook(
+  supabase: SupabaseClient,
+  projectId: string,
+  requirementId: string,
+  templateKey: string | null,
+): Promise<{ facts: string[]; added: string[] }> {
+  if (!templateKey) return { facts: [], added: [] };
+  const { data: ev } = await supabase
+    .from("evidence")
+    .select("payload")
+    .eq("requirement_id", requirementId)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  const fields = ((ev?.payload as { fields?: Record<string, string> } | null)?.fields ??
+    {}) as Record<string, string>;
+  const updates = factsFromAnswer(templateKey, fields);
+  if (updates.length === 0) return { facts: [], added: [] };
+
+  const now = new Date().toISOString();
+  for (const u of updates) {
+    const { data: existing } = await supabase
+      .from("facts")
+      .select("id, version")
+      .eq("project_id", projectId)
+      .eq("fact_key", u.fact_key)
+      .maybeSingle();
+    const row = {
+      value: u.value,
+      source: "client",
+      source_quote: "Client answer, verified by Mahad",
+      confidence: "high",
+      status: "confirmed",
+      confirmed_by: "Mahad",
+      confirmed_at: now,
+      updated_at: now,
+    };
+    const { error } = existing
+      ? await supabase
+          .from("facts")
+          .update({ ...row, version: ((existing.version as number) ?? 1) + 1 })
+          .eq("id", existing.id)
+      : await supabase
+          .from("facts")
+          .insert({ project_id: projectId, fact_key: u.fact_key, ...row });
+    if (error) console.warn("[facts] sync failed", u.fact_key, error.message);
   }
-  return createClient(url, key);
+
+  // Re-run the rulebook with the updated facts and add what's missing.
+  const [{ data: modules }, { data: facts }, { data: templates }, { data: existingReqs }] =
+    await Promise.all([
+      supabase.from("project_modules").select("module_key").eq("project_id", projectId),
+      supabase
+        .from("facts")
+        .select("fact_key, value")
+        .eq("project_id", projectId)
+        .eq("status", "confirmed"),
+      supabase.from("requirement_templates").select("*"),
+      supabase.from("requirements").select("template_key").eq("project_id", projectId),
+    ]);
+  const have = new Set((existingReqs ?? []).map((r) => r.template_key as string | null));
+  const { included } = planRequirements(
+    (templates ?? []) as RequirementTemplate[],
+    (modules ?? []).map((m) => m.module_key as string),
+    (facts ?? []).map((f) => ({ fact_key: f.fact_key as string, value: String(f.value ?? "") })),
+  );
+  // Only add what a FACT unlocked. Module-based templates added to the rulebook
+  // later must not appear in older projects just because Mahad verified something.
+  const conditionOf = new Map(
+    ((templates ?? []) as RequirementTemplate[]).map((t) => [t.template_key, t.condition]),
+  );
+  const missing = included.filter((r) => {
+    const cond = conditionOf.get(r.template_key) ?? "always";
+    return !have.has(r.template_key) && cond !== "always" && !cond.startsWith("module");
+  });
+  if (missing.length > 0) {
+    const { error } = await supabase.from("requirements").upsert(
+      missing.map((r) => ({ project_id: projectId, ...r })),
+      { onConflict: "project_id,template_key", ignoreDuplicates: true },
+    );
+    if (error) console.warn("[rulebook] adding unlocked requirements failed", error.message);
+  }
+  return { facts: updates.map((u) => u.fact_key), added: missing.map((r) => r.title) };
 }
 
-export function checkSameNumber(aiNumber: string, fallbackNumber: string) {
-  const norm = (s: string) => s.replace(/\D/g, "");
-  const a = norm(aiNumber);
-  const b = norm(fallbackNumber);
-  if (!a || !b) {
-    return {
-      result: "warn" as const,
-      message: "One of the phone numbers is missing.",
-    };
-  }
-  if (a === b) {
-    return {
-      result: "fail" as const,
-      message:
-        "The AI number and the human fallback are the same. Calls will loop. Please provide a different fallback number.",
-    };
-  }
-  return { result: "pass" as const, message: "AI and fallback numbers differ." };
-}
+export { checkSameNumber, checkUrlLive } from "@/server/auto-checks";
 
-export async function checkUrlLive(url: string) {
-  try {
-    const res = await fetch(url, { method: "GET", signal: AbortSignal.timeout(8000) });
-    if (res.ok) {
-      return { result: "pass" as const, message: `URL resolved (${res.status}).` };
-    }
-    return {
-      result: "fail" as const,
-      message: `The link you provided isn't loading (HTTP ${res.status}). Please check it: ${url}`,
-    };
-  } catch {
-    return {
-      result: "fail" as const,
-      message: `The link you provided isn't loading (timeout or unreachable). Please check it: ${url}`,
-    };
-  }
-}
+const verifySchema = z
+  .object({
+    requirementId: z.string().uuid(),
+    projectId: z.string().uuid(),
+    action: z.enum(["verify", "reject", "waive", "reopen"]),
+    reason: z.string().trim().max(2000).optional(),
+  })
+  .refine((d) => (d.action === "reject" || d.action === "waive" ? Boolean(d.reason) : true), {
+    message: "A reason is required to send back or waive a requirement.",
+  });
 
-export interface VerifyRequirementInput {
-  requirementId: string;
-  projectId: string;
-  action: "verify" | "reject" | "waive";
-  reason?: string;
-}
+export type VerifyRequirementInput = z.input<typeof verifySchema>;
 
 export const verifyRequirementFn = createServerFn({ method: "POST" })
-  .validator((input: VerifyRequirementInput) => input)
-  .handler(async ({ data }: { data: VerifyRequirementInput }) => {
+  .validator((input: VerifyRequirementInput) => verifySchema.parse(input))
+  .handler(async ({ data }) => {
     const supabase = getServiceSupabase();
+    const now = new Date().toISOString();
+
+    const { data: req, error: reqErr } = await supabase
+      .from("requirements")
+      .select("id, project_id, template_key, title")
+      .eq("id", data.requirementId)
+      .maybeSingle();
+    if (reqErr) throw reqErr;
+    if (!req || req.project_id !== data.projectId) throw new Error("Requirement not found.");
 
     const updatePayload =
       data.action === "verify"
-        ? { status: "verified", rejection_reason: null, updated_at: new Date().toISOString() }
+        ? { status: "verified", rejection_reason: null, waiver_reason: null, waived_by: null }
         : data.action === "reject"
-          ? {
-              status: "rejected",
-              rejection_reason: data.reason || "Did not pass verification.",
-              updated_at: new Date().toISOString(),
-            }
-          : {
-              status: "waived",
-              waiver_reason: data.reason || "Waived by Mahad",
-              waived_by: "Mahad",
-              updated_at: new Date().toISOString(),
-            };
+          ? { status: "rejected", rejection_reason: data.reason }
+          : data.action === "waive"
+            ? { status: "waived", waiver_reason: data.reason, waived_by: "Mahad" }
+            : { status: "requested", rejection_reason: null, waiver_reason: null, waived_by: null };
 
     const { error } = await supabase
       .from("requirements")
-      .update(updatePayload)
+      .update({ ...updatePayload, updated_at: now })
       .eq("id", data.requirementId);
-
     if (error) throw error;
 
-    // Recompute gate advancement
-    const gateOrder = ["access_compliance", "kickoff", "build", "testing", "go_live"];
-    const { data: reqs } = await supabase
-      .from("requirements")
-      .select("gate, status")
-      .eq("project_id", data.projectId);
-
-    let currentGate = "access_compliance";
-    for (let i = 0; i < gateOrder.length; i++) {
-      const g = gateOrder[i];
-      const gateReqs = (reqs ?? []).filter((r) => r.gate === g);
-      const allClear =
-        gateReqs.length === 0 ||
-        gateReqs.every((r) => r.status === "verified" || r.status === "waived");
-
-      if (allClear) {
-        await supabase
-          .from("gates")
-          .update({ status: "passed", passed_at: new Date().toISOString() })
-          .eq("project_id", data.projectId)
-          .eq("gate_key", g);
-
-        if (i + 1 < gateOrder.length) {
-          currentGate = gateOrder[i + 1];
-          await supabase
-            .from("gates")
-            .update({ status: "open", opened_at: new Date().toISOString() })
-            .eq("project_id", data.projectId)
-            .eq("gate_key", currentGate);
-        }
-      } else {
-        currentGate = g;
-        break;
+    // Record Mahad's manual checks (e.g. "access actually works") against the template.
+    if ((data.action === "verify" || data.action === "reject") && req.template_key) {
+      const { data: tpl } = await supabase
+        .from("requirement_templates")
+        .select("checks")
+        .eq("template_key", req.template_key)
+        .maybeSingle();
+      const manual = ((tpl?.checks as string[] | null) ?? []).filter(
+        (c) => !AUTOMATED_CHECKS.has(c),
+      );
+      if (manual.length > 0) {
+        const { error: vErr } = await supabase.from("verifications").insert(
+          manual.map((check_key) => ({
+            requirement_id: data.requirementId,
+            project_id: data.projectId,
+            check_key,
+            result: data.action === "verify" ? "pass" : "fail",
+            message: data.action === "verify" ? "Confirmed by Mahad" : data.reason,
+            verified_by: "Mahad",
+          })),
+        );
+        if (vErr) console.warn("[verifications] insert failed", vErr.message);
       }
     }
 
-    await supabase
-      .from("projects")
-      .update({ current_gate: currentGate, updated_at: new Date().toISOString() })
-      .eq("id", data.projectId);
+    const synced =
+      data.action === "verify"
+        ? await syncFactsAndRulebook(supabase, data.projectId, data.requirementId, req.template_key)
+        : { facts: [], added: [] };
 
-    return { ok: true, currentGate };
+    const progress = await recomputeProjectGates(supabase, data.projectId);
+    await logEvent(supabase, data.projectId, "Mahad", `requirement_${data.action}`, {
+      requirement_id: data.requirementId,
+      title: req.title,
+      reason: data.reason ?? null,
+      ...(synced.facts.length
+        ? { facts_updated: synced.facts, requirements_added: synced.added }
+        : {}),
+    });
+
+    return { ok: true, currentGate: progress.currentGate, added: synced.added };
+  });
+
+const briefSchema = z.object({
+  requirementId: z.string().uuid(),
+  projectId: z.string().uuid(),
+  description: z.string().trim().max(5000),
+});
+
+/**
+ * Sets what the client is asked to approve (a link to the script, the copy,
+ * the handoff rules...). Approvals without it stay off the client's to-do list.
+ */
+export const setRequirementBriefFn = createServerFn({ method: "POST" })
+  .validator((input: z.input<typeof briefSchema>) => briefSchema.parse(input))
+  .handler(async ({ data }) => {
+    const supabase = getServiceSupabase();
+    const { data: req, error: reqErr } = await supabase
+      .from("requirements")
+      .select("id, project_id, title")
+      .eq("id", data.requirementId)
+      .maybeSingle();
+    if (reqErr) throw reqErr;
+    if (!req || req.project_id !== data.projectId) throw new Error("Requirement not found.");
+    const { error } = await supabase
+      .from("requirements")
+      .update({ description: data.description || null, updated_at: new Date().toISOString() })
+      .eq("id", data.requirementId);
+    if (error) throw error;
+    await logEvent(supabase, data.projectId, "Mahad", "requirement_brief_set", {
+      requirement_id: data.requirementId,
+      title: req.title,
+    });
+    return { ok: true };
   });
 
 export const getAdminBoardDataFn = createServerFn({ method: "GET" }).handler(async () => {
   const supabase = getServiceSupabase();
-  const [{ data: projects }, { data: requirements }] = await Promise.all([
+  const [projects, requirements, evidence, verifications, facts] = await Promise.all([
     supabase.from("projects").select("*").order("created_at", { ascending: false }),
     supabase.from("requirements").select("*").order("created_at", { ascending: true }),
+    supabase
+      .from("evidence")
+      .select("requirement_id, kind, payload, created_at")
+      .order("created_at", { ascending: false })
+      .limit(1000),
+    supabase
+      .from("verifications")
+      .select("requirement_id, check_key, result, message, verified_by, created_at")
+      .order("created_at", { ascending: false })
+      .limit(1000),
+    supabase.from("facts").select("project_id, fact_key, value").eq("status", "confirmed"),
   ]);
-  return { projects: projects ?? [], requirements: requirements ?? [] };
+  if (projects.error) throw projects.error;
+  if (requirements.error) throw requirements.error;
+  return {
+    projects: projects.data ?? [],
+    requirements: requirements.data ?? [],
+    evidence: evidence.data ?? [],
+    verifications: verifications.data ?? [],
+    facts: (facts.data ?? []).map((f) => ({
+      project_id: String(f.project_id),
+      fact_key: String(f.fact_key),
+      value: typeof f.value === "string" ? f.value : JSON.stringify(f.value ?? ""),
+    })),
+  };
 });

@@ -1,0 +1,40 @@
+Fathom transcript — TEST: IronPeak Fitness kickoff call (28 Nov 2026), 34 min
+Attendees: Mahad (DABR), Derek Holt (Owner, IronPeak), Sam (front desk lead, joined late)
+
+Mahad: So for the AI, which number is it going to pick up on?
+Derek: Just the main line. Everyone calls the main line.
+Mahad: And if the AI needs to hand off to a person, where does that go?
+Derek: Front desk. Which is... also the main line, I guess. It just rings the desk phone. 512-555-0142 for Lamar.
+Mahad: Okay, we'll need to look at that. If the AI and the transfer are the same number it'll loop.
+Derek: Yeah whatever works. Sam knows the phone stuff.
+Mahad: Who's your phone provider?
+Derek: It's... RingCentral? Or it was. We switched something last year. Sam?
+Sam: (joined) It's Ooma at Lamar. Round Rock still has the old Comcast business line, I think.
+Mahad: Do you have admin logins for both?
+Sam: Lamar yes. Round Rock — the previous owner set it up, I'd have to find out.
+
+Mahad: Booking. What do members book through?
+Derek: The app. Members use the app.
+Mahad: Which app is it — Mindbody, Glofox, PushPress?
+Derek: I honestly don't know what it's called underneath. It's got our logo on it. Lamar's on it for sure. Round Rock we're migrating over "soon".
+Mahad: Okay. We'll need to know whether it has an API or webhooks, because that decides whether the AI books directly or texts a link.
+Derek: Can it not just do both?
+
+Mahad: For texting we need your legal business details for carrier registration. Is the LLC name IronPeak Fitness LLC?
+Derek: Round Rock is under a different LLC actually — RR Strength Holdings LLC. We bought it. Same brand though.
+Mahad: That matters for A2P — we may need two brand registrations or one under the parent.
+Derek: Our accountant has the EIN stuff.
+
+Mahad: Website — who manages it?
+Derek: Some guy on Fiverr built it on Wix. I don't have the Wix login, he does. Privacy page? I don't think we have one.
+Mahad: You'll need privacy and terms pages live for A2P.
+
+Mahad: The leads spreadsheet — did those people agree to get texts?
+Derek: They filled out forms over the years. Some were walk-ins we typed in. Not sure about consent.
+
+Mahad: Who gets the call summaries?
+Derek: Me, and the managers — Priya at Lamar, Jordan at Round Rock. Emails I'll send you.
+
+Mahad: Payments — will the AI take payment or just book the free session?
+Derek: Just book. But eventually we'd love it to sell the 10-class pack.
+Mahad: That's out of scope for now — we'd treat that as a change request.

@@ -12,8 +12,11 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as BoardRouteImport } from './routes/board'
+import { Route as UsageRouteImport } from './routes/usage'
 import { Route as BriefProjectIdRouteImport } from './routes/brief.$projectId'
 import { Route as PortalProjectIdRouteImport } from './routes/portal.$projectId'
+import { Route as ProjectsProjectIdRouteImport } from './routes/projects.$projectId'
+import { Route as QuestionsProjectIdRouteImport } from './routes/questions.$projectId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -30,6 +33,11 @@ const BoardRoute = BoardRouteImport.update({
   path: '/board',
   getParentRoute: () => rootRouteImport,
 } as any)
+const UsageRoute = UsageRouteImport.update({
+  id: '/usage',
+  path: '/usage',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const BriefProjectIdRoute = BriefProjectIdRouteImport.update({
   id: '/brief/$projectId',
   path: '/brief/$projectId',
@@ -40,50 +48,90 @@ const PortalProjectIdRoute = PortalProjectIdRouteImport.update({
   path: '/portal/$projectId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ProjectsProjectIdRoute = ProjectsProjectIdRouteImport.update({
+  id: '/projects/$projectId',
+  path: '/projects/$projectId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const QuestionsProjectIdRoute = QuestionsProjectIdRouteImport.update({
+  id: '/questions/$projectId',
+  path: '/questions/$projectId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
   '/board': typeof BoardRoute
+  '/usage': typeof UsageRoute
   '/brief/$projectId': typeof BriefProjectIdRoute
   '/portal/$projectId': typeof PortalProjectIdRoute
+  '/projects/$projectId': typeof ProjectsProjectIdRoute
+  '/questions/$projectId': typeof QuestionsProjectIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
   '/board': typeof BoardRoute
+  '/usage': typeof UsageRoute
   '/brief/$projectId': typeof BriefProjectIdRoute
   '/portal/$projectId': typeof PortalProjectIdRoute
+  '/projects/$projectId': typeof ProjectsProjectIdRoute
+  '/questions/$projectId': typeof QuestionsProjectIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
   '/board': typeof BoardRoute
+  '/usage': typeof UsageRoute
   '/brief/$projectId': typeof BriefProjectIdRoute
   '/portal/$projectId': typeof PortalProjectIdRoute
+  '/projects/$projectId': typeof ProjectsProjectIdRoute
+  '/questions/$projectId': typeof QuestionsProjectIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    '/' | '/admin' | '/board' | '/brief/$projectId' | '/portal/$projectId'
+    | '/'
+    | '/admin'
+    | '/board'
+    | '/usage'
+    | '/brief/$projectId'
+    | '/portal/$projectId'
+    | '/projects/$projectId'
+    | '/questions/$projectId'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/admin' | '/board' | '/brief/$projectId' | '/portal/$projectId'
+  to:
+    | '/'
+    | '/admin'
+    | '/board'
+    | '/usage'
+    | '/brief/$projectId'
+    | '/portal/$projectId'
+    | '/projects/$projectId'
+    | '/questions/$projectId'
   id:
     | '__root__'
     | '/'
     | '/admin'
     | '/board'
+    | '/usage'
     | '/brief/$projectId'
     | '/portal/$projectId'
+    | '/projects/$projectId'
+    | '/questions/$projectId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AdminRoute: typeof AdminRoute
   BoardRoute: typeof BoardRoute
+  UsageRoute: typeof UsageRoute
   BriefProjectIdRoute: typeof BriefProjectIdRoute
   PortalProjectIdRoute: typeof PortalProjectIdRoute
+  ProjectsProjectIdRoute: typeof ProjectsProjectIdRoute
+  QuestionsProjectIdRoute: typeof QuestionsProjectIdRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -109,6 +157,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof BoardRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/usage': {
+      id: '/usage'
+      path: '/usage'
+      fullPath: '/usage'
+      preLoaderRoute: typeof UsageRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/brief/$projectId': {
       id: '/brief/$projectId'
       path: '/brief/$projectId'
@@ -123,6 +178,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PortalProjectIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/projects/$projectId': {
+      id: '/projects/$projectId'
+      path: '/projects/$projectId'
+      fullPath: '/projects/$projectId'
+      preLoaderRoute: typeof ProjectsProjectIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/questions/$projectId': {
+      id: '/questions/$projectId'
+      path: '/questions/$projectId'
+      fullPath: '/questions/$projectId'
+      preLoaderRoute: typeof QuestionsProjectIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -130,8 +199,11 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AdminRoute: AdminRoute,
   BoardRoute: BoardRoute,
+  UsageRoute: UsageRoute,
   BriefProjectIdRoute: BriefProjectIdRoute,
   PortalProjectIdRoute: PortalProjectIdRoute,
+  ProjectsProjectIdRoute: ProjectsProjectIdRoute,
+  QuestionsProjectIdRoute: QuestionsProjectIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
