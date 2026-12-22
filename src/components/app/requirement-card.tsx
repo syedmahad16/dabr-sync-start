@@ -29,7 +29,7 @@ import { getRequirementContent, parseGroup } from "@/lib/requirement-content";
 import { reviewHints } from "@/lib/review-hints";
 import { CHECKS_CATALOG } from "@/data/checks";
 import type { EvidenceRow, RequirementRow, VerificationRow } from "@/lib/types";
-import { setRequirementBriefFn, verifyRequirementFn } from "@/server/checks";
+import { setRequirementBriefFn, verifyRequirementFn } from "@/functions/checks";
 
 const CHECK_LABELS = new Map(CHECKS_CATALOG.map((c) => [c.check_key, c.label]));
 

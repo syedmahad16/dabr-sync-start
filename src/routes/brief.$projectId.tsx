@@ -6,7 +6,7 @@ import { BrandMark } from "@/components/app/app-shell";
 import { ErrorBlock, LoadingBlock } from "@/components/app/bits";
 import { EvidenceView } from "@/components/app/requirement-card";
 import { Button } from "@/components/ui/button";
-import { getProjectDetailFn } from "@/server/projects";
+import { getProjectDetailFn } from "@/functions/projects";
 import {
   computeProgress,
   GATE_LABELS,

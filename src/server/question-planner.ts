@@ -409,7 +409,9 @@ export const planQuestionsFn = createServerFn({ method: "POST" })
     // see it's a repeat: the preset checklist asks it, or a planned question does.
     const drafts = candidates.map((q) => ({ ...q, origin: "document" as const }));
     const plannedList = planned ?? [];
-    const plannedClean = dedupeQuestions(plannedList.filter((q) => !isCoveredByPreset(q, allBlocked)));
+    const plannedClean = dedupeQuestions(
+      plannedList.filter((q) => !isCoveredByPreset(q, allBlocked)),
+    );
     const { kept: draftsKept, setAside } = splitDrafts(drafts, plannedClean, allBlocked);
     const pool = [...plannedList, ...drafts];
     const questions = orderQuestions(fixGates([...plannedClean, ...draftsKept])).slice(0, 40);

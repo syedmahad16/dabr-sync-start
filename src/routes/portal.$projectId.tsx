@@ -25,7 +25,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
-import { getProjectPortalDataFn, submitRequirementFn } from "@/server/projects";
+import { getProjectPortalDataFn, submitRequirementFn } from "@/functions/projects";
 import {
   computeProgress,
   FEATURE_LABELS,
@@ -175,9 +175,7 @@ function ClientPortalPage() {
     const todo = client
       .filter((r) => OPEN.has(r.status) && !awaitingOurDraft(r))
       .sort((a, b) => sortKey(a) - sortKey(b));
-    const preparing = client.filter(
-      (r) => OPEN.has(r.status) && awaitingOurDraft(r),
-    );
+    const preparing = client.filter((r) => OPEN.has(r.status) && awaitingOurDraft(r));
     const comingUp: RequirementRow[] = [];
     const facts = new Map(
       ((query.data.facts ?? []) as Array<{ fact_key: string; value: string }>).map((f) => [

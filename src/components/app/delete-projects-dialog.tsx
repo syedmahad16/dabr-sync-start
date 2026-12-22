@@ -11,7 +11,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { deleteProjectsFn } from "@/server/projects";
+import { deleteProjectsFn } from "@/functions/projects";
 
 export interface DeletableProject {
   id: string;

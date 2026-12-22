@@ -7,7 +7,7 @@ import { EmptyState, ErrorBlock, LoadingBlock } from "@/components/app/bits";
 import { RequirementCard } from "@/components/app/requirement-card";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { getAdminBoardDataFn } from "@/server/checks";
+import { getAdminBoardDataFn } from "@/functions/checks";
 import { computeProgress, gateIndex, isActionable, isCleared } from "@/lib/domain";
 import {
   groupBy,

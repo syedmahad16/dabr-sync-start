@@ -46,6 +46,8 @@ const inputSchema = z.object({
   history: z.array(msgSchema).max(30).default([]),
 });
 
+export type ClientHelpChatInput = z.input<typeof inputSchema>;
+
 const FACT_LABELS = new Map(FACT_CATALOG.map((f) => [f.key, f.label]));
 const STATUS_WORDS: Record<string, string> = {
   not_started: "to do",

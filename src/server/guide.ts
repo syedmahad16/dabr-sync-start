@@ -216,15 +216,15 @@ How to behave:
 - Name switches, facts and modules by their labels ("Booking platform"), never by their keys ("booking.platform").
 - Keep replies short and scannable: short paragraphs or "- " bullets, no markdown headings or bold.`;
 
+export interface AdminGuideChatInput {
+  message: string;
+  history?: GuideMessage[];
+  sources: GuideSources;
+  context: GuideContext;
+}
+
 export const adminGuideChatFn = createServerFn({ method: "POST" })
-  .validator(
-    (input: {
-      message: string;
-      history?: GuideMessage[];
-      sources: GuideSources;
-      context: GuideContext;
-    }) => input,
-  )
+  .validator((input: AdminGuideChatInput) => input)
   .handler(async ({ data }) => {
     const c = data.context;
     const history = (data.history ?? [])

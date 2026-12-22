@@ -433,7 +433,14 @@ export const REQUIREMENT_CONTENT: Record<string, RequirementContent> = {
         ],
       },
     ],
-    covers: ["chat widget", "web chat", "conversation ai", "chatbot", "instagram dm", "facebook messages"],
+    covers: [
+      "chat widget",
+      "web chat",
+      "conversation ai",
+      "chatbot",
+      "instagram dm",
+      "facebook messages",
+    ],
   },
   "chat.knowledge_base": {
     why: "The assistant can only answer what it has been taught. This is its study material.",
@@ -480,7 +487,14 @@ export const REQUIREMENT_CONTENT: Record<string, RequirementContent> = {
         placeholder: "e.g. medical advice, results guarantees, discounts we don't offer",
       },
     ],
-    covers: ["faq", "offers", "promotions", "knowledge base", "never say", "ai text assistant content"],
+    covers: [
+      "faq",
+      "offers",
+      "promotions",
+      "knowledge base",
+      "never say",
+      "ai text assistant content",
+    ],
   },
   "chat.hours_and_handoff": {
     why: "Tells the assistant when you're open and when to pass a conversation to a real person.",
@@ -493,7 +507,12 @@ export const REQUIREMENT_CONTENT: Record<string, RequirementContent> = {
         itemLabel: "Location",
         subfields: [
           { key: "location", label: "Location name", inputType: "text" },
-          { key: "timezone", label: "Time zone", inputType: "text", placeholder: "e.g. US Eastern" },
+          {
+            key: "timezone",
+            label: "Time zone",
+            inputType: "text",
+            placeholder: "e.g. US Eastern",
+          },
           {
             key: "hours",
             label: "Hours",
@@ -520,7 +539,14 @@ export const REQUIREMENT_CONTENT: Record<string, RequirementContent> = {
         ],
       },
     ],
-    covers: ["handoff", "human takeover", "escalation", "business hours", "after-hours", "opening hours"],
+    covers: [
+      "handoff",
+      "human takeover",
+      "escalation",
+      "business hours",
+      "after-hours",
+      "opening hours",
+    ],
   },
   "chat.reply_approval": {
     why: "Check the assistant sounds like you and gives the right answers before customers see it.",

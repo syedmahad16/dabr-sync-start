@@ -133,14 +133,17 @@ function skipReason(
     }
   }
   // DABR builds in its agency GHL sub-account unless the client explicitly has an existing one.
-  if (tpl.template_key === "ghl.subaccount_access" && !isYes(factsMap.get("ghl.existing_subaccount")))
+  if (
+    tpl.template_key === "ghl.subaccount_access" &&
+    !isYes(factsMap.get("ghl.existing_subaccount"))
+  )
     return "DABR builds in agency GHL sub-account";
   // Same system asked twice: booking access already covers the integration's access.
   if (tpl.template_key === "ghl.booking_access" && includedKeys.has("booking.access"))
     return 'Covered by "Delegated access to booking platform"';
   // The A2P business-details step already asks for the brand and legal names.
   if (tpl.template_key === "a2p.dba_confirmed" && includedKeys.has("a2p.registration_data"))
-    return 'Covered by the A2P business details step (it asks both names)';
+    return "Covered by the A2P business details step (it asks both names)";
   // Booking work only applies when booking or an AI that books was sold.
   if (
     tpl.module === "booking" &&

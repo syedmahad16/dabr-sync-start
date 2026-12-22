@@ -16,7 +16,12 @@ import {
 import { runAutoChecks } from "@/server/auto-checks";
 import { clientField, clientText } from "@/lib/client-brand";
 import { REQUIREMENT_CONTENT, type RequirementField } from "@/lib/requirement-content";
-import { coveredFromRequirements, coveringPreset, dedupeQuestions, fieldLabels } from "@/lib/question-dedupe";
+import {
+  coveredFromRequirements,
+  coveringPreset,
+  dedupeQuestions,
+  fieldLabels,
+} from "@/lib/question-dedupe";
 
 const FACT_SOURCES = [
   "sow",
@@ -253,7 +258,9 @@ export const createProjectAndGenerateRequirementsFn = createServerFn({ method: "
     // Last check, whatever added them (first read, plan, assistant, by hand):
     // a question the checklist already asks, or that repeats another question,
     // is left out so the client is never asked the same thing twice.
-    const tplByKey = new Map(((templates ?? []) as RequirementTemplate[]).map((t) => [t.template_key, t]));
+    const tplByKey = new Map(
+      ((templates ?? []) as RequirementTemplate[]).map((t) => [t.template_key, t]),
+    );
     const checklist = [
       ...coveredFromRequirements(generated),
       ...skipped.map((s) => {
@@ -594,6 +601,8 @@ export const submitRequirementFn = createServerFn({ method: "POST" })
 const deleteSchema = z.object({
   projectIds: z.array(z.string().uuid()).min(1).max(200),
 });
+
+export type DeleteProjectsInput = z.input<typeof deleteSchema>;
 
 /**
  * Permanently deletes onboardings. Requirements, answers, checks, gates, facts

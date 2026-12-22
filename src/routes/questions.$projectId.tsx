@@ -5,7 +5,7 @@ import { ArrowLeft, Download, Printer } from "lucide-react";
 import { BrandMark } from "@/components/app/app-shell";
 import { ErrorBlock, LoadingBlock } from "@/components/app/bits";
 import { Button } from "@/components/ui/button";
-import { getProjectDetailFn } from "@/server/projects";
+import { getProjectDetailFn } from "@/functions/projects";
 import { GATE_LABELS, GATE_ORDER, MODULE_LABELS, type GateKey } from "@/lib/domain";
 import { buildExport, questionsToCsv, type ExportQuestion } from "@/lib/questions-export";
 import { latestBy, type EvidenceRow, type ProjectRow, type RequirementRow } from "@/lib/types";

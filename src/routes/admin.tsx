@@ -48,7 +48,7 @@ import {
   isYes,
 } from "@/lib/fact-catalog";
 import { AdminGuide, GUIDE_KEY, askGuide } from "@/components/app/admin-guide";
-import { scanSwitchesFn, type GuideChange, type SwitchScanItem } from "@/server/guide";
+import { scanSwitchesFn, type GuideChange, type SwitchScanItem } from "@/functions/guide";
 import {
   GATE_LABELS,
   GATE_ORDER,
@@ -67,9 +67,9 @@ import {
   type ChunkExtractionResult,
   type ProposedQuestion,
   type ProposedQuestionField,
-} from "@/server/extract";
-import { createProjectAndGenerateRequirementsFn } from "@/server/projects";
-import { planQuestionsFn, type PlanQuestionsResult } from "@/server/question-planner";
+} from "@/functions/extract";
+import { createProjectAndGenerateRequirementsFn } from "@/functions/projects";
+import { planQuestionsFn, type PlanQuestionsResult } from "@/functions/question-planner";
 
 export const Route = createFileRoute("/admin")({
   component: NewOnboardingPage,
@@ -697,9 +697,13 @@ function NewOnboardingPage() {
         <QuestionsStep
           questions={questions}
           setQuestions={setQuestions}
-          sowText={[sources.sow, sources.preexisting_qa, sources.transcript].filter(Boolean).join("\n\n")}
+          sowText={[sources.sow, sources.preexisting_qa, sources.transcript]
+            .filter(Boolean)
+            .join("\n\n")}
           modules={modules}
-          confirmedFacts={facts.filter((f) => f.confirmed).map((f) => ({ key: f.key, value: f.value }))}
+          confirmedFacts={facts
+            .filter((f) => f.confirmed)
+            .map((f) => ({ key: f.key, value: f.value }))}
           plan={plan}
           setAside={setAside}
           setSetAside={setSetAside}
@@ -1823,7 +1827,12 @@ function QuestionsStep(props: {
     }
     setQuestions((prev) => [
       ...prev,
-      { ...withUniqueId({ ...item.question, id: "" }), origin: "manual" as const, edited: true, included: true },
+      {
+        ...withUniqueId({ ...item.question, id: "" }),
+        origin: "manual" as const,
+        edited: true,
+        included: true,
+      },
     ]);
     props.setSetAside((prev) => prev.filter((_, j) => j !== i));
     toast.success(`Restored “${item.question.title}”`);
@@ -1960,134 +1969,138 @@ function QuestionsStep(props: {
                               onClick={() => setExpanded(open ? null : q.id)}
                               className="min-w-0 flex-1 text-left"
                             >
-                          <div className="text-sm font-medium">{q.title}</div>
-                          {q.prevents && (
-                            <div className="mt-1 text-xs text-muted-foreground">
-                              <span className="font-medium text-foreground/70">Prevents: </span>
-                              {q.prevents}
-                            </div>
-                          )}
-                          <div className="mt-1.5 flex flex-wrap gap-1">
-                            {q.priority && q.origin === "plan" && (
-                              <Chip tone={q.priority === "must" ? "warning" : undefined}>
-                                {q.priority === "must" ? "Must ask" : "Good to ask"}
-                              </Chip>
-                            )}
-                            {(q.origin === "manual" || q.origin === "assistant") && (
-                              <Chip>
-                                {q.origin === "manual" ? "Added by you" : "From assistant"}
-                              </Chip>
-                            )}
-                            {q.origin === "document" && !q.edited && (
-                              <Chip>From the documents</Chip>
-                            )}
-                            {q.origin === "plan" && <Chip tone="brand">Added by the plan</Chip>}
-                            {repeats.has(q.id) && (
-                              <span
-                                title={`${repeats.get(q.id)}. It will be left out when you generate.`}
-                              >
-                                <Chip tone="warning">Repeat: left out on generate</Chip>
-                              </span>
-                            )}
-                            {q.edited && q.origin !== "manual" && q.origin !== "assistant" && (
-                              <Chip>Edited by you</Chip>
-                            )}
-                            <Chip tone="brand">{MODULE_LABELS[q.module] ?? q.module}</Chip>
-                            <Chip>{GATE_LABELS[q.gate as GateKey] ?? q.gate}</Chip>
-                            {q.fields.map((f) => (
-                              <Chip key={f.key} tone="info">
-                                {f.label}
-                              </Chip>
-                            ))}
+                              <div className="text-sm font-medium">{q.title}</div>
+                              {q.prevents && (
+                                <div className="mt-1 text-xs text-muted-foreground">
+                                  <span className="font-medium text-foreground/70">Prevents: </span>
+                                  {q.prevents}
+                                </div>
+                              )}
+                              <div className="mt-1.5 flex flex-wrap gap-1">
+                                {q.priority && q.origin === "plan" && (
+                                  <Chip tone={q.priority === "must" ? "warning" : undefined}>
+                                    {q.priority === "must" ? "Must ask" : "Good to ask"}
+                                  </Chip>
+                                )}
+                                {(q.origin === "manual" || q.origin === "assistant") && (
+                                  <Chip>
+                                    {q.origin === "manual" ? "Added by you" : "From assistant"}
+                                  </Chip>
+                                )}
+                                {q.origin === "document" && !q.edited && (
+                                  <Chip>From the documents</Chip>
+                                )}
+                                {q.origin === "plan" && <Chip tone="brand">Added by the plan</Chip>}
+                                {repeats.has(q.id) && (
+                                  <span
+                                    title={`${repeats.get(q.id)}. It will be left out when you generate.`}
+                                  >
+                                    <Chip tone="warning">Repeat: left out on generate</Chip>
+                                  </span>
+                                )}
+                                {q.edited && q.origin !== "manual" && q.origin !== "assistant" && (
+                                  <Chip>Edited by you</Chip>
+                                )}
+                                <Chip tone="brand">{MODULE_LABELS[q.module] ?? q.module}</Chip>
+                                <Chip>{GATE_LABELS[q.gate as GateKey] ?? q.gate}</Chip>
+                                {q.fields.map((f) => (
+                                  <Chip key={f.key} tone="info">
+                                    {f.label}
+                                  </Chip>
+                                ))}
+                              </div>
+                            </button>
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              aria-label="Edit"
+                              onClick={() => setExpanded(open ? null : q.id)}
+                            >
+                              <ChevronDown
+                                className={cn("transition-transform", open && "rotate-180")}
+                              />
+                            </Button>
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              aria-label="Remove question"
+                              onClick={() =>
+                                setQuestions((prev) => prev.filter((x) => x.id !== q.id))
+                              }
+                            >
+                              <Trash2 className="text-muted-foreground" />
+                            </Button>
                           </div>
-                        </button>
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          aria-label="Edit"
-                          onClick={() => setExpanded(open ? null : q.id)}
-                        >
-                          <ChevronDown
-                            className={cn("transition-transform", open && "rotate-180")}
-                          />
-                        </Button>
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          aria-label="Remove question"
-                          onClick={() => setQuestions((prev) => prev.filter((x) => x.id !== q.id))}
-                        >
-                          <Trash2 className="text-muted-foreground" />
-                        </Button>
-                      </div>
 
-                      {open && (
-                        <div className="space-y-4 border-t bg-muted/30 p-4 animate-fade-in">
-                          {q.sourceQuote && (
-                            <blockquote className="border-l-2 border-primary/40 pl-3 text-xs italic text-muted-foreground">
-                              From the scope: &ldquo;{q.sourceQuote}&rdquo;
-                            </blockquote>
+                          {open && (
+                            <div className="space-y-4 border-t bg-muted/30 p-4 animate-fade-in">
+                              {q.sourceQuote && (
+                                <blockquote className="border-l-2 border-primary/40 pl-3 text-xs italic text-muted-foreground">
+                                  From the scope: &ldquo;{q.sourceQuote}&rdquo;
+                                </blockquote>
+                              )}
+                              <div className="grid gap-1.5">
+                                <Label>Question</Label>
+                                <Input
+                                  value={q.title}
+                                  onChange={(e) => update(q.id, { title: e.target.value })}
+                                />
+                              </div>
+                              <div className="grid gap-1.5">
+                                <Label>Why we need it (shown to the client)</Label>
+                                <Textarea
+                                  rows={2}
+                                  value={q.description}
+                                  onChange={(e) => update(q.id, { description: e.target.value })}
+                                />
+                              </div>
+                              <div className="grid gap-3 sm:grid-cols-2">
+                                <div className="grid gap-1.5">
+                                  <Label>Module</Label>
+                                  <select
+                                    value={q.module}
+                                    onChange={(e) => update(q.id, { module: e.target.value })}
+                                    className="h-9 rounded-md border bg-card px-2 text-sm"
+                                  >
+                                    {MODULES.map((m) => (
+                                      <option key={m} value={m}>
+                                        {MODULE_LABELS[m]}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                                <div className="grid gap-1.5">
+                                  <Label>Stage</Label>
+                                  <select
+                                    value={q.gate}
+                                    onChange={(e) =>
+                                      update(q.id, {
+                                        gate: e.target.value as ProposedQuestion["gate"],
+                                      })
+                                    }
+                                    className="h-9 rounded-md border bg-card px-2 text-sm"
+                                  >
+                                    {GATE_ORDER.map((g) => (
+                                      <option key={g} value={g}>
+                                        {GATE_LABELS[g]}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                              </div>
+                              <div className="space-y-2">
+                                <Label>Answer fields</Label>
+                                <FieldsEditor
+                                  fields={q.fields}
+                                  onChange={(fields) => update(q.id, { fields })}
+                                  allowGroup
+                                />
+                              </div>
+                            </div>
                           )}
-                          <div className="grid gap-1.5">
-                            <Label>Question</Label>
-                            <Input
-                              value={q.title}
-                              onChange={(e) => update(q.id, { title: e.target.value })}
-                            />
-                          </div>
-                          <div className="grid gap-1.5">
-                            <Label>Why we need it (shown to the client)</Label>
-                            <Textarea
-                              rows={2}
-                              value={q.description}
-                              onChange={(e) => update(q.id, { description: e.target.value })}
-                            />
-                          </div>
-                          <div className="grid gap-3 sm:grid-cols-2">
-                            <div className="grid gap-1.5">
-                              <Label>Module</Label>
-                              <select
-                                value={q.module}
-                                onChange={(e) => update(q.id, { module: e.target.value })}
-                                className="h-9 rounded-md border bg-card px-2 text-sm"
-                              >
-                                {MODULES.map((m) => (
-                                  <option key={m} value={m}>
-                                    {MODULE_LABELS[m]}
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
-                            <div className="grid gap-1.5">
-                              <Label>Stage</Label>
-                              <select
-                                value={q.gate}
-                                onChange={(e) =>
-                                  update(q.id, { gate: e.target.value as ProposedQuestion["gate"] })
-                                }
-                                className="h-9 rounded-md border bg-card px-2 text-sm"
-                              >
-                                {GATE_ORDER.map((g) => (
-                                  <option key={g} value={g}>
-                                    {GATE_LABELS[g]}
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
-                          </div>
-                          <div className="space-y-2">
-                            <Label>Answer fields</Label>
-                            <FieldsEditor
-                              fields={q.fields}
-                              onChange={(fields) => update(q.id, { fields })}
-                              allowGroup
-                            />
-                          </div>
                         </div>
-                      )}
-                    </div>
-                  );
-                })}
+                      );
+                    })}
                   </div>
                 ))}
               </div>
@@ -2457,7 +2470,11 @@ function AssistantPanel({
       } else if (!kept.some((k) => k.id === "__dup_probe__")) {
         skippedDups.push(`“${q.title}” (already in your list)`);
       } else {
-        toAdd.push({ ...withUniqueId({ ...q, id: "" }), origin: "assistant" as const, included: true });
+        toAdd.push({
+          ...withUniqueId({ ...q, id: "" }),
+          origin: "assistant" as const,
+          included: true,
+        });
       }
     }
     setQuestions((prev) => [
@@ -2471,9 +2488,12 @@ function AssistantPanel({
       ...toAdd,
     ]);
     if (skippedDups.length > 0) {
-      toast.warning(`Skipped duplicate${skippedDups.length > 1 ? "s" : ""}: ${skippedDups.join(", ")}`, {
-        duration: 7000,
-      });
+      toast.warning(
+        `Skipped duplicate${skippedDups.length > 1 ? "s" : ""}: ${skippedDups.join(", ")}`,
+        {
+          duration: 7000,
+        },
+      );
     }
     setMessages((m) =>
       m.map((x, i) =>

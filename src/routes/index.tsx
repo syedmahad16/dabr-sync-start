@@ -44,7 +44,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import { getAdminBoardDataFn } from "@/server/checks";
+import { getAdminBoardDataFn } from "@/functions/checks";
 import { computeProgress, GATE_LABELS, isActionable, type GateKey } from "@/lib/domain";
 import { groupBy, type ProjectRow, type RequirementRow } from "@/lib/types";
 

@@ -3,7 +3,7 @@ import { Loader2, MessageCircle, Send, Sparkles, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
-import { clientHelpChatFn } from "@/server/client-help";
+import { clientHelpChatFn } from "@/functions/client-help";
 import { looksLikeSecret, SECRET_WARNING } from "@/lib/secret-check";
 
 type Msg = { role: "client" | "ai"; text: string };

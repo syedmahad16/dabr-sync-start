@@ -7,7 +7,7 @@ import { AppShell, PageHeader } from "@/components/app/app-shell";
 import { ErrorBlock, LoadingBlock, Panel, timeAgo } from "@/components/app/bits";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { checkGroqLimitsFn, getAiUsageFn } from "@/server/usage";
+import { checkGroqLimitsFn, getAiUsageFn } from "@/functions/usage";
 
 export const Route = createFileRoute("/usage")({
   component: AiUsagePage,

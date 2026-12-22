@@ -27,7 +27,7 @@ import { RequirementCard } from "@/components/app/requirement-card";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
-import { getProjectDetailFn } from "@/server/projects";
+import { getProjectDetailFn } from "@/functions/projects";
 import {
   computeProgress,
   FEATURE_LABELS,

@@ -726,7 +726,10 @@ export const adminQuestionChatFn = createServerFn({ method: "POST" })
     const prompt = `Modules in scope: ${(data.modules ?? []).join(", ") || "(not set)"}
 Confirmed facts so far: ${
       (data.confirmedFacts ?? []).length
-        ? data.confirmedFacts!.slice(0, 40).map((f) => `${f.key}=${f.value}`).join("; ")
+        ? data
+            .confirmedFacts!.slice(0, 40)
+            .map((f) => `${f.key}=${f.value}`)
+            .join("; ")
         : "(none)"
     }
 Current client questions (JSON): ${JSON.stringify(data.currentQuestions.map(questionForPrompt)).slice(0, 14000)}

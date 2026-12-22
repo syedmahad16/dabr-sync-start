@@ -189,6 +189,8 @@ const briefSchema = z.object({
   description: z.string().trim().max(5000),
 });
 
+export type SetRequirementBriefInput = z.input<typeof briefSchema>;
+
 /**
  * Sets what the client is asked to approve (a link to the script, the copy,
  * the handoff rules...). Approvals without it stay off the client's to-do list.

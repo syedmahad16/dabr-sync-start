@@ -13,9 +13,7 @@ export async function extractTextFromPdf(file: File): Promise<string> {
   for (let i = 1; i <= pdf.numPages; i++) {
     const page = await pdf.getPage(i);
     const content = await page.getTextContent();
-    const strings = content.items
-      .map((item) => ("str" in item ? item.str : ""))
-      .filter(Boolean);
+    const strings = content.items.map((item) => ("str" in item ? item.str : "")).filter(Boolean);
     pages.push(strings.join(" "));
   }
 

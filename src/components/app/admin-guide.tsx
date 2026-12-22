@@ -12,7 +12,7 @@ import {
   type GuideContext,
   type GuideProposal,
   type GuideSources,
-} from "@/server/guide";
+} from "@/functions/guide";
 
 /** The guide conversation, kept with the onboarding draft. */
 export const GUIDE_KEY = "dabr-admin-guide-v1";
