@@ -1,4 +1,3 @@
-import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { FEATURE_LABELS, GATE_LABELS, MODULE_LABELS } from "@/lib/domain";
 import { FACT_CATALOG } from "@/lib/fact-catalog";
@@ -69,134 +68,131 @@ function describeField(f: RequirementField, depth = 0): string {
   return [bits.join(" | "), ...sub].join("\n");
 }
 
-export const clientHelpChatFn = createServerFn({ method: "POST" })
-  .validator((input: unknown) => inputSchema.parse(input))
-  .handler(async ({ data }) => {
-    // Also checked here, in case the page check is bypassed: secrets never reach the AI.
-    if (looksLikeSecret(data.message)) return { reply: SECRET_WARNING };
-    const supabase = getServiceSupabase();
-    // Load the step from the database so the help only ever sees this project's
-    // client-facing step, never agency tasks or another project's data.
-    const [
-      { data: project },
-      { data: req },
-      { data: platformFact },
-      { data: allReqs },
-      { data: facts },
-    ] = await Promise.all([
-      supabase.from("projects").select("name").eq("id", data.projectId).maybeSingle(),
-      supabase
-        .from("requirements")
-        .select("*")
-        .eq("id", data.requirementId)
-        .eq("project_id", data.projectId)
-        .maybeSingle(),
-      supabase
-        .from("facts")
-        .select("value")
-        .eq("project_id", data.projectId)
-        .eq("fact_key", "booking.platform")
-        .eq("status", "confirmed")
-        .maybeSingle(),
-      // The agreed scope summary and the client's own steps (not agency tasks).
-      supabase
-        .from("requirements")
-        .select("title, status, template_key, description, owner")
-        .eq("project_id", data.projectId),
-      supabase
-        .from("facts")
-        .select("fact_key, value")
-        .eq("project_id", data.projectId)
-        .eq("status", "confirmed"),
-    ]);
-    if (!project || !req || req.owner !== "client") throw new Error("This step wasn't found.");
+export async function clientHelpChatFn(input: { data: unknown }) {
+  const data = inputSchema.parse(input.data);
+  // Also checked here, in case the page check is bypassed: secrets never reach the AI.
+  if (looksLikeSecret(data.message)) return { reply: SECRET_WARNING };
+  const supabase = getServiceSupabase();
+  // Load the step from the database so the help only ever sees this project's
+  // client-facing step, never agency tasks or another project's data.
+  const [
+    { data: project },
+    { data: req },
+    { data: platformFact },
+    { data: allReqs },
+    { data: facts },
+  ] = await Promise.all([
+    supabase.from("projects").select("name").eq("id", data.projectId).maybeSingle(),
+    supabase
+      .from("requirements")
+      .select("*")
+      .eq("id", data.requirementId)
+      .eq("project_id", data.projectId)
+      .maybeSingle(),
+    supabase
+      .from("facts")
+      .select("value")
+      .eq("project_id", data.projectId)
+      .eq("fact_key", "booking.platform")
+      .eq("status", "confirmed")
+      .maybeSingle(),
+    // The agreed scope summary and the client's own steps (not agency tasks).
+    supabase
+      .from("requirements")
+      .select("title, status, template_key, description, owner")
+      .eq("project_id", data.projectId),
+    supabase
+      .from("facts")
+      .select("fact_key, value")
+      .eq("project_id", data.projectId)
+      .eq("status", "confirmed"),
+  ]);
+  if (!project || !req || req.owner !== "client") throw new Error("This step wasn't found.");
 
-    const content = getRequirementContent(req.template_key, {
-      description: req.description,
-      fields: req.fields,
-      type: req.type,
-    });
-    const steps = content.steps
-      ? fillSteps(content.steps, { platform: platformFact?.value ?? null })
-      : [];
-    const fields = content.fields ?? [];
-
-    const step = [
-      `CLIENT BUSINESS: ${project.name}`,
-      `STEP TITLE: ${req.title}`,
-      `KIND: ${req.type} (info = questions to answer, decision = a choice, file = something to upload or link, access = invite DABR's email to a tool, approval = approve something DABR made)`,
-      `PART OF: ${MODULE_LABELS[req.module as keyof typeof MODULE_LABELS] ?? req.module}; stage: ${GATE_LABELS[req.gate as keyof typeof GATE_LABELS] ?? req.gate}`,
-      req.blocks
-        ? `UNLOCKS: ${FEATURE_LABELS[req.blocks as keyof typeof FEATURE_LABELS] ?? req.blocks}`
-        : "",
-      content.why ? `WHY WE ASK (shown to the client): ${content.why}` : "",
-      req.description && req.description !== content.why
-        ? `STEP DESCRIPTION: ${String(req.description).slice(0, 1500)}`
-        : "",
-      content.review ? `WHAT THEY'RE APPROVING:\n${content.review.slice(0, 2000)}` : "",
-      steps.length
-        ? `HOW-TO STEPS SHOWN:\n${steps.map((s, i) => `${i + 1}. ${s}`).join("\n")}`
-        : "",
-      fields.length ? `BOXES TO FILL IN:\n${fields.map((f) => describeField(f)).join("\n")}` : "",
-      req.status === "rejected" && req.rejection_reason
-        ? `DABR SENT IT BACK BECAUSE: ${req.rejection_reason}`
-        : "",
-    ]
-      .filter(Boolean)
-      .join("\n");
-
-    const scopeSummary = (allReqs ?? []).find(
-      (r) => r.template_key === "core.scope_confirm",
-    )?.description;
-    const clientSteps = (allReqs ?? []).filter((r) => r.owner === "client");
-    const scope = [
-      "PROJECT SCOPE",
-      scopeSummary ? `Agreed scope summary:\n${String(scopeSummary).slice(0, 4000)}` : "",
-      (facts ?? []).length
-        ? `Confirmed details:\n${(facts ?? [])
-            .map(
-              (f) =>
-                `- ${FACT_LABELS.get(f.fact_key) ?? f.fact_key}: ${String(f.value).slice(0, 300)}`,
-            )
-            .join("\n")}`
-        : "",
-      clientSteps.length
-        ? `The client's onboarding steps (${clientSteps.length}):\n${clientSteps
-            .map((r) => `- ${r.title} [${STATUS_WORDS[r.status as string] ?? r.status}]`)
-            .join("\n")}`
-        : "",
-    ]
-      .filter(Boolean)
-      .join("\n");
-
-    const history = data.history
-      .filter((m) => !looksLikeSecret(m.text))
-      .slice(-12)
-      .map((m) => `${m.role === "client" ? "Client" : "You"}: ${m.text.slice(0, 1500)}`)
-      .join("\n");
-
-    // The AI never sees the vendor name, so it can't repeat it.
-    const prompt = clientText(
-      `${scope}\n\nCURRENT STEP\n${step}\n\n${history ? `CONVERSATION SO FAR:\n${history}\n\n` : ""}Client: ${data.message}`,
-    );
-    const res = await callModel(prompt, HELP_PROMPT, {
-      prefer: "groq",
-      timeoutMs: 30000,
-      feature: "client help",
-    });
-    const parsed = parseModelJson<{ reply?: unknown }>(res.text);
-    const reply =
-      typeof parsed?.reply === "string" && parsed.reply.trim()
-        ? parsed.reply.trim()
-        : res.text.trim().startsWith("{")
-          ? ""
-          : res.text.trim();
-    return {
-      // Backstop: even if the AI says the vendor name, the client sees "Dabr Platform".
-      reply: clientText(
-        (reply || "Sorry, I couldn't put an answer together. Please try asking another way.")
-          .replace(/\*\*(.+?)\*\*/g, "$1")
-          .replace(/^#{1,6}\s+/gm, ""),
-      ),
-    };
+  const content = getRequirementContent(req.template_key, {
+    description: req.description,
+    fields: req.fields,
+    type: req.type,
   });
+  const steps = content.steps
+    ? fillSteps(content.steps, { platform: platformFact?.value ?? null })
+    : [];
+  const fields = content.fields ?? [];
+
+  const step = [
+    `CLIENT BUSINESS: ${project.name}`,
+    `STEP TITLE: ${req.title}`,
+    `KIND: ${req.type} (info = questions to answer, decision = a choice, file = something to upload or link, access = invite DABR's email to a tool, approval = approve something DABR made)`,
+    `PART OF: ${MODULE_LABELS[req.module as keyof typeof MODULE_LABELS] ?? req.module}; stage: ${GATE_LABELS[req.gate as keyof typeof GATE_LABELS] ?? req.gate}`,
+    req.blocks
+      ? `UNLOCKS: ${FEATURE_LABELS[req.blocks as keyof typeof FEATURE_LABELS] ?? req.blocks}`
+      : "",
+    content.why ? `WHY WE ASK (shown to the client): ${content.why}` : "",
+    req.description && req.description !== content.why
+      ? `STEP DESCRIPTION: ${String(req.description).slice(0, 1500)}`
+      : "",
+    content.review ? `WHAT THEY'RE APPROVING:\n${content.review.slice(0, 2000)}` : "",
+    steps.length ? `HOW-TO STEPS SHOWN:\n${steps.map((s, i) => `${i + 1}. ${s}`).join("\n")}` : "",
+    fields.length ? `BOXES TO FILL IN:\n${fields.map((f) => describeField(f)).join("\n")}` : "",
+    req.status === "rejected" && req.rejection_reason
+      ? `DABR SENT IT BACK BECAUSE: ${req.rejection_reason}`
+      : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const scopeSummary = (allReqs ?? []).find(
+    (r) => r.template_key === "core.scope_confirm",
+  )?.description;
+  const clientSteps = (allReqs ?? []).filter((r) => r.owner === "client");
+  const scope = [
+    "PROJECT SCOPE",
+    scopeSummary ? `Agreed scope summary:\n${String(scopeSummary).slice(0, 4000)}` : "",
+    (facts ?? []).length
+      ? `Confirmed details:\n${(facts ?? [])
+          .map(
+            (f) =>
+              `- ${FACT_LABELS.get(f.fact_key) ?? f.fact_key}: ${String(f.value).slice(0, 300)}`,
+          )
+          .join("\n")}`
+      : "",
+    clientSteps.length
+      ? `The client's onboarding steps (${clientSteps.length}):\n${clientSteps
+          .map((r) => `- ${r.title} [${STATUS_WORDS[r.status as string] ?? r.status}]`)
+          .join("\n")}`
+      : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const history = data.history
+    .filter((m) => !looksLikeSecret(m.text))
+    .slice(-12)
+    .map((m) => `${m.role === "client" ? "Client" : "You"}: ${m.text.slice(0, 1500)}`)
+    .join("\n");
+
+  // The AI never sees the vendor name, so it can't repeat it.
+  const prompt = clientText(
+    `${scope}\n\nCURRENT STEP\n${step}\n\n${history ? `CONVERSATION SO FAR:\n${history}\n\n` : ""}Client: ${data.message}`,
+  );
+  const res = await callModel(prompt, HELP_PROMPT, {
+    prefer: "groq",
+    timeoutMs: 30000,
+    feature: "client help",
+  });
+  const parsed = parseModelJson<{ reply?: unknown }>(res.text);
+  const reply =
+    typeof parsed?.reply === "string" && parsed.reply.trim()
+      ? parsed.reply.trim()
+      : res.text.trim().startsWith("{")
+        ? ""
+        : res.text.trim();
+  return {
+    // Backstop: even if the AI says the vendor name, the client sees "Dabr Platform".
+    reply: clientText(
+      (reply || "Sorry, I couldn't put an answer together. Please try asking another way.")
+        .replace(/\*\*(.+?)\*\*/g, "$1")
+        .replace(/^#{1,6}\s+/gm, ""),
+    ),
+  };
+}

@@ -1,4 +1,3 @@
-import { createServerFn } from "@tanstack/react-start";
 import { FACT_CATALOG, RULEBOOK_SWITCHES, isYes, isNo } from "@/lib/fact-catalog";
 import { MODULE_LABELS, SELLABLE_MODULES } from "@/lib/domain";
 import { callModel, parseModelJson, verifiedQuote } from "@/server/extract";
@@ -88,70 +87,71 @@ How to decide:
 - When one document leaves something open ("confirm whether...") and another settles it (e.g. the call transcript), use the settled answer and say which document settled it. If nothing settles it, status "unclear".
 - "reason" is one short plain sentence Mahad can read at a glance. Never copy wording from these instructions into "quote".`;
 
-export const scanSwitchesFn = createServerFn({ method: "POST" })
-  .validator((input: { sources: GuideSources }) => input)
-  .handler(async ({ data }): Promise<{ items: SwitchScanItem[] }> => {
-    const docs = documentsText(data.sources);
-    if (!docs) return { items: [] };
-    const res = await callModel(docs, SCAN_PROMPT, {
-      // If Gemini is busy, Groq reads a shortened copy (its free tier is small).
-      groqPrompt: documentsText(data.sources, 7000),
-      feature: "switch scan",
-      prefer: providerFor(docs, SCAN_PROMPT),
-      timeoutMs: 45000,
-    });
-    const parsed = parseModelJson<{ switches?: unknown }>(res.text);
-    const list = (Array.isArray(parsed?.switches) ? parsed.switches : []) as Array<
-      Record<string, unknown>
-    >;
-    const allText = Object.values(data.sources).join("\n\n");
-    const items: SwitchScanItem[] = [];
-    for (const s of RULEBOOK_SWITCHES) {
-      const raw = list.find((x) => x?.key === s.key);
-      if (!raw) {
-        items.push({
-          key: s.key,
-          value: null,
-          status: "not_mentioned",
-          reason: "Not mentioned in the documents.",
-        });
-        continue;
-      }
-      let status = (
-        ["found", "inferred", "not_mentioned", "unclear"].includes(raw.status as string)
-          ? raw.status
-          : "unclear"
-      ) as SwitchScanItem["status"];
-      let value = typeof raw.value === "string" && raw.value.trim() ? raw.value.trim() : null;
-      if (s.kind === "yes_no" && value) value = isYes(value) ? "yes" : isNo(value) ? "no" : null;
-      // payments.provider "yes" carries no name: keep it as unknown so it's visible.
-      if (s.key === "payments.provider" && value && isYes(value))
-        value = "unknown - provider not named";
-      if (value === null && (status === "found" || status === "inferred")) status = "unclear";
-      if (status === "not_mentioned" || status === "unclear") {
-        if (!(s.kind === "text" && value && /^unknown/i.test(value))) value = null;
-      }
-      const quote = typeof raw.quote === "string" ? verifiedQuote(raw.quote, allText) : undefined;
-      // "Found" needs a real quote; without one it's only an inference.
-      if (status === "found" && !quote) status = "inferred";
+export async function scanSwitchesFn(input: {
+  data: { sources: GuideSources };
+}): Promise<{ items: SwitchScanItem[] }> {
+  const data = input.data;
+  const docs = documentsText(data.sources);
+  if (!docs) return { items: [] };
+  const res = await callModel(docs, SCAN_PROMPT, {
+    // If Gemini is busy, Groq reads a shortened copy (its free tier is small).
+    groqPrompt: documentsText(data.sources, 7000),
+    feature: "switch scan",
+    prefer: providerFor(docs, SCAN_PROMPT),
+    timeoutMs: 45000,
+  });
+  const parsed = parseModelJson<{ switches?: unknown }>(res.text);
+  const list = (Array.isArray(parsed?.switches) ? parsed.switches : []) as Array<
+    Record<string, unknown>
+  >;
+  const allText = Object.values(data.sources).join("\n\n");
+  const items: SwitchScanItem[] = [];
+  for (const s of RULEBOOK_SWITCHES) {
+    const raw = list.find((x) => x?.key === s.key);
+    if (!raw) {
       items.push({
         key: s.key,
-        value,
-        status,
-        reason:
-          typeof raw.reason === "string" && raw.reason.trim()
-            ? raw.reason.trim().slice(0, 300)
-            : status === "not_mentioned"
-              ? "Not mentioned in the documents."
-              : "",
-        ...(quote ? { quote } : {}),
-        ...(["sow", "preexisting_qa", "transcript"].includes(raw.source as string)
-          ? { source: raw.source as keyof GuideSources }
-          : {}),
+        value: null,
+        status: "not_mentioned",
+        reason: "Not mentioned in the documents.",
       });
+      continue;
     }
-    return { items };
-  });
+    let status = (
+      ["found", "inferred", "not_mentioned", "unclear"].includes(raw.status as string)
+        ? raw.status
+        : "unclear"
+    ) as SwitchScanItem["status"];
+    let value = typeof raw.value === "string" && raw.value.trim() ? raw.value.trim() : null;
+    if (s.kind === "yes_no" && value) value = isYes(value) ? "yes" : isNo(value) ? "no" : null;
+    // payments.provider "yes" carries no name: keep it as unknown so it's visible.
+    if (s.key === "payments.provider" && value && isYes(value))
+      value = "unknown - provider not named";
+    if (value === null && (status === "found" || status === "inferred")) status = "unclear";
+    if (status === "not_mentioned" || status === "unclear") {
+      if (!(s.kind === "text" && value && /^unknown/i.test(value))) value = null;
+    }
+    const quote = typeof raw.quote === "string" ? verifiedQuote(raw.quote, allText) : undefined;
+    // "Found" needs a real quote; without one it's only an inference.
+    if (status === "found" && !quote) status = "inferred";
+    items.push({
+      key: s.key,
+      value,
+      status,
+      reason:
+        typeof raw.reason === "string" && raw.reason.trim()
+          ? raw.reason.trim().slice(0, 300)
+          : status === "not_mentioned"
+            ? "Not mentioned in the documents."
+            : "",
+      ...(quote ? { quote } : {}),
+      ...(["sow", "preexisting_qa", "transcript"].includes(raw.source as string)
+        ? { source: raw.source as keyof GuideSources }
+        : {}),
+    });
+  }
+  return { items };
+}
 
 /* ───────────────────────── Floating guide chat ───────────────────────── */
 
@@ -223,18 +223,17 @@ export interface AdminGuideChatInput {
   context: GuideContext;
 }
 
-export const adminGuideChatFn = createServerFn({ method: "POST" })
-  .validator((input: AdminGuideChatInput) => input)
-  .handler(async ({ data }) => {
-    const c = data.context;
-    const history = (data.history ?? [])
-      .slice(-12)
-      .map((m) => `${m.role === "admin" ? "Mahad" : "You"}: ${m.text.slice(0, 1500)}`)
-      .join("\n");
-    const factLine = (f: GuideContext["facts"][number]) =>
-      `- ${f.key} (${LABELS.get(f.key) ?? f.key}) = ${JSON.stringify(f.value.slice(0, 400))} [${f.confirmed ? "confirmed" : "not confirmed"}, from ${f.source}]`;
-    const switchKeys = new Set(RULEBOOK_SWITCHES.map((s) => s.key));
-    const promptTemplate = `Mahad is on the "${c.step}" step. Project: ${c.projectName || "(unnamed)"}.
+export async function adminGuideChatFn(input: { data: AdminGuideChatInput }) {
+  const data = input.data;
+  const c = data.context;
+  const history = (data.history ?? [])
+    .slice(-12)
+    .map((m) => `${m.role === "admin" ? "Mahad" : "You"}: ${m.text.slice(0, 1500)}`)
+    .join("\n");
+  const factLine = (f: GuideContext["facts"][number]) =>
+    `- ${f.key} (${LABELS.get(f.key) ?? f.key}) = ${JSON.stringify(f.value.slice(0, 400))} [${f.confirmed ? "confirmed" : "not confirmed"}, from ${f.source}]`;
+  const switchKeys = new Set(RULEBOOK_SWITCHES.map((s) => s.key));
+  const promptTemplate = `Mahad is on the "${c.step}" step. Project: ${c.projectName || "(unnamed)"}.
 Modules selected: ${c.modules.join(", ") || "none"}
 
 Rulebook switches now:
@@ -271,113 +270,111 @@ ${history || "(none)"}
 
 Mahad: ${data.message.slice(0, 2000)}`;
 
-    const prompt = promptTemplate.replace("__DOCUMENTS__", () =>
-      documentsText(data.sources, 22000),
-    );
-    // A shorter copy in case this falls back to Groq (small free-tier limit).
-    const groqPrompt = promptTemplate.replace("__DOCUMENTS__", () =>
-      documentsText(data.sources, 6000),
-    );
-    const prefer = providerFor(prompt, GUIDE_PROMPT);
-    const res = await callModel(prompt, GUIDE_PROMPT, {
-      prefer,
-      timeoutMs: 45000,
-      feature: "guide",
-      groqPrompt,
-    });
-    let parsed = parseModelJson<{ reply?: unknown; proposal?: unknown }>(res.text);
-    // The model sometimes says "here's my proposal" but leaves "proposal" null: ask once more.
-    const hasChanges = (p: typeof parsed) =>
-      Boolean(
-        p?.proposal &&
-        typeof p.proposal === "object" &&
-        Array.isArray((p.proposal as { changes?: unknown }).changes) &&
-        (p.proposal as { changes: unknown[] }).changes.length,
-      );
-    if (
-      parsed &&
-      !hasChanges(parsed) &&
-      typeof parsed.reply === "string" &&
-      /\b(propos|apply|waiting for your|your (ok|approval)|confirm to apply)/i.test(parsed.reply)
-    ) {
-      try {
-        const nudge = `\n\nYou: ${JSON.stringify(parsed)}\n\n(System: your reply describes changes but "proposal" is empty. Return the same JSON again with "proposal" filled in using the CHANGE shapes. If you didn't mean to propose anything, return it unchanged.)`;
-        const retry = await callModel(`${prompt}${nudge}`, GUIDE_PROMPT, {
-          prefer,
-          timeoutMs: 45000,
-          feature: "guide",
-          groqPrompt: `${groqPrompt}${nudge}`,
-        });
-        const again = parseModelJson<{ reply?: unknown; proposal?: unknown }>(retry.text);
-        if (hasChanges(again)) parsed = again;
-      } catch {
-        // Keep the first answer.
-      }
-    }
-    if (!parsed)
-      return {
-        reply: "Sorry, the AI sent back something I couldn't read. Please try again.",
-        proposal: null as GuideProposal | null,
-      };
-
-    const raw = (
-      parsed.proposal && typeof parsed.proposal === "object" ? parsed.proposal : null
-    ) as Record<string, unknown> | null;
-    const conflictIds = new Map(c.conflicts.map((x) => [x.id, x.key]));
-    const changes: GuideChange[] = [];
-    const reasonOf = (x: Record<string, unknown>) =>
-      typeof x.reason === "string" ? x.reason.slice(0, 300) : "";
-    for (const x of (Array.isArray(raw?.changes) ? raw.changes : []) as Array<
-      Record<string, unknown>
-    >) {
-      if (!x || typeof x !== "object") continue;
-      if (x.type === "set_fact" && typeof x.key === "string" && typeof x.value === "string") {
-        const key = x.key.trim();
-        if (!/^[a-z_]+\.[a-z0-9_]+$/.test(key)) continue;
-        const sw = RULEBOOK_SWITCHES.find((s) => s.key === key);
-        let value = x.value.trim();
-        if (sw?.kind === "yes_no" && value) {
-          if (!isYes(value) && !isNo(value)) continue;
-          value = isYes(value) ? "yes" : "no";
-        }
-        changes.push({ type: "set_fact", key, value, reason: reasonOf(x) });
-      } else if (
-        x.type === "resolve_conflict" &&
-        typeof x.id === "string" &&
-        conflictIds.has(x.id) &&
-        typeof x.value === "string" &&
-        x.value.trim()
-      ) {
-        changes.push({
-          type: "resolve_conflict",
-          id: x.id,
-          key: conflictIds.get(x.id)!,
-          value: x.value.trim(),
-          reason: reasonOf(x),
-        });
-      } else if (
-        x.type === "set_module" &&
-        typeof x.module === "string" &&
-        (SELLABLE_MODULES as string[]).includes(x.module) &&
-        typeof x.on === "boolean"
-      ) {
-        changes.push({ type: "set_module", module: x.module, on: x.on, reason: reasonOf(x) });
-      }
-    }
-    return {
-      // The chat shows plain text: drop markdown bold and headings the model adds anyway.
-      reply:
-        typeof parsed.reply === "string" && parsed.reply.trim()
-          ? parsed.reply
-              .trim()
-              .replace(/\*\*(.+?)\*\*/g, "$1")
-              .replace(/^#{1,6}\s+/gm, "")
-          : "OK.",
-      proposal: changes.length
-        ? ({
-            summary: typeof raw?.summary === "string" ? raw.summary : "",
-            changes,
-          } as GuideProposal)
-        : null,
-    };
+  const prompt = promptTemplate.replace("__DOCUMENTS__", () => documentsText(data.sources, 22000));
+  // A shorter copy in case this falls back to Groq (small free-tier limit).
+  const groqPrompt = promptTemplate.replace("__DOCUMENTS__", () =>
+    documentsText(data.sources, 6000),
+  );
+  const prefer = providerFor(prompt, GUIDE_PROMPT);
+  const res = await callModel(prompt, GUIDE_PROMPT, {
+    prefer,
+    timeoutMs: 45000,
+    feature: "guide",
+    groqPrompt,
   });
+  let parsed = parseModelJson<{ reply?: unknown; proposal?: unknown }>(res.text);
+  // The model sometimes says "here's my proposal" but leaves "proposal" null: ask once more.
+  const hasChanges = (p: typeof parsed) =>
+    Boolean(
+      p?.proposal &&
+      typeof p.proposal === "object" &&
+      Array.isArray((p.proposal as { changes?: unknown }).changes) &&
+      (p.proposal as { changes: unknown[] }).changes.length,
+    );
+  if (
+    parsed &&
+    !hasChanges(parsed) &&
+    typeof parsed.reply === "string" &&
+    /\b(propos|apply|waiting for your|your (ok|approval)|confirm to apply)/i.test(parsed.reply)
+  ) {
+    try {
+      const nudge = `\n\nYou: ${JSON.stringify(parsed)}\n\n(System: your reply describes changes but "proposal" is empty. Return the same JSON again with "proposal" filled in using the CHANGE shapes. If you didn't mean to propose anything, return it unchanged.)`;
+      const retry = await callModel(`${prompt}${nudge}`, GUIDE_PROMPT, {
+        prefer,
+        timeoutMs: 45000,
+        feature: "guide",
+        groqPrompt: `${groqPrompt}${nudge}`,
+      });
+      const again = parseModelJson<{ reply?: unknown; proposal?: unknown }>(retry.text);
+      if (hasChanges(again)) parsed = again;
+    } catch {
+      // Keep the first answer.
+    }
+  }
+  if (!parsed)
+    return {
+      reply: "Sorry, the AI sent back something I couldn't read. Please try again.",
+      proposal: null as GuideProposal | null,
+    };
+
+  const raw = (
+    parsed.proposal && typeof parsed.proposal === "object" ? parsed.proposal : null
+  ) as Record<string, unknown> | null;
+  const conflictIds = new Map(c.conflicts.map((x) => [x.id, x.key]));
+  const changes: GuideChange[] = [];
+  const reasonOf = (x: Record<string, unknown>) =>
+    typeof x.reason === "string" ? x.reason.slice(0, 300) : "";
+  for (const x of (Array.isArray(raw?.changes) ? raw.changes : []) as Array<
+    Record<string, unknown>
+  >) {
+    if (!x || typeof x !== "object") continue;
+    if (x.type === "set_fact" && typeof x.key === "string" && typeof x.value === "string") {
+      const key = x.key.trim();
+      if (!/^[a-z_]+\.[a-z0-9_]+$/.test(key)) continue;
+      const sw = RULEBOOK_SWITCHES.find((s) => s.key === key);
+      let value = x.value.trim();
+      if (sw?.kind === "yes_no" && value) {
+        if (!isYes(value) && !isNo(value)) continue;
+        value = isYes(value) ? "yes" : "no";
+      }
+      changes.push({ type: "set_fact", key, value, reason: reasonOf(x) });
+    } else if (
+      x.type === "resolve_conflict" &&
+      typeof x.id === "string" &&
+      conflictIds.has(x.id) &&
+      typeof x.value === "string" &&
+      x.value.trim()
+    ) {
+      changes.push({
+        type: "resolve_conflict",
+        id: x.id,
+        key: conflictIds.get(x.id)!,
+        value: x.value.trim(),
+        reason: reasonOf(x),
+      });
+    } else if (
+      x.type === "set_module" &&
+      typeof x.module === "string" &&
+      (SELLABLE_MODULES as string[]).includes(x.module) &&
+      typeof x.on === "boolean"
+    ) {
+      changes.push({ type: "set_module", module: x.module, on: x.on, reason: reasonOf(x) });
+    }
+  }
+  return {
+    // The chat shows plain text: drop markdown bold and headings the model adds anyway.
+    reply:
+      typeof parsed.reply === "string" && parsed.reply.trim()
+        ? parsed.reply
+            .trim()
+            .replace(/\*\*(.+?)\*\*/g, "$1")
+            .replace(/^#{1,6}\s+/gm, "")
+        : "OK.",
+    proposal: changes.length
+      ? ({
+          summary: typeof raw?.summary === "string" ? raw.summary : "",
+          changes,
+        } as GuideProposal)
+      : null,
+  };
+}

@@ -1,4 +1,3 @@
-import { createServerFn } from "@tanstack/react-start";
 import { getEnv, getServiceSupabase } from "@/server/db";
 import {
   isMissingTable,
@@ -60,7 +59,7 @@ async function loadCalls(sinceIso: string): Promise<AiCallRecord[]> {
 
 const tokens = (c: AiCallRecord) => (c.tokens_in ?? 0) + (c.tokens_out ?? 0);
 
-export const getAiUsageFn = createServerFn({ method: "GET" }).handler(async () => {
+export async function getAiUsageFn() {
   const now = new Date();
   const dayStart = pacificDayStart(now).toISOString();
   const weekAgo = new Date(now.getTime() - 7 * 86400000).toISOString();
@@ -147,13 +146,13 @@ export const getAiUsageFn = createServerFn({ method: "GET" }).handler(async () =
         status: c.status,
       })),
   };
-});
+}
 
 /**
  * Asks each Groq model for one tiny reply, just to read the limits it reports.
  * Uses one request per model from the daily allowance.
  */
-export const checkGroqLimitsFn = createServerFn({ method: "POST" }).handler(async () => {
+export async function checkGroqLimitsFn() {
   const key = getEnv().GROQ_API_KEY;
   if (!key) throw new Error("GROQ_API_KEY isn't set on the server");
   let checked = 0;
@@ -185,4 +184,4 @@ export const checkGroqLimitsFn = createServerFn({ method: "POST" }).handler(asyn
     }
   }
   return { checked };
-});
+}

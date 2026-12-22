@@ -1,4 +1,3 @@
-import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import {
   planRequirements,
@@ -142,206 +141,207 @@ function buildScopeSummary(
 
 export type CreateProjectFromFactsInput = z.input<typeof createSchema>;
 
-export const createProjectAndGenerateRequirementsFn = createServerFn({ method: "POST" })
-  .validator((input: CreateProjectFromFactsInput) => createSchema.parse(input))
-  .handler(async ({ data }) => {
-    const supabase = getServiceSupabase();
-    const warnings: string[] = [];
+export async function createProjectAndGenerateRequirementsFn(input: {
+  data: CreateProjectFromFactsInput;
+}) {
+  const data = createSchema.parse(input.data);
+  const supabase = getServiceSupabase();
+  const warnings: string[] = [];
 
-    // 1. Create project
-    const { data: project, error: projErr } = await supabase
-      .from("projects")
-      .insert({
-        name: data.projectName,
-        client_business_name: data.projectName,
-        status: "onboarding",
-        current_gate: "access_compliance",
-      })
-      .select()
-      .single();
-    if (projErr) throw projErr;
-    const projectId = project.id as string;
+  // 1. Create project
+  const { data: project, error: projErr } = await supabase
+    .from("projects")
+    .insert({
+      name: data.projectName,
+      client_business_name: data.projectName,
+      status: "onboarding",
+      current_gate: "access_compliance",
+    })
+    .select()
+    .single();
+  if (projErr) throw projErr;
+  const projectId = project.id as string;
 
-    // 2. Record which modules are in scope (incl. implied ones like a2p)
-    const activeModules = Array.from(resolveActiveModules(data.modulesDetected));
-    const { error: modErr } = await supabase.from("project_modules").upsert(
-      activeModules
-        .filter((m) => m in MODULE_TO_FEATURE)
-        .map((m) => ({ project_id: projectId, module_key: m, enabled: true })),
-      { onConflict: "project_id,module_key" },
+  // 2. Record which modules are in scope (incl. implied ones like a2p)
+  const activeModules = Array.from(resolveActiveModules(data.modulesDetected));
+  const { error: modErr } = await supabase.from("project_modules").upsert(
+    activeModules
+      .filter((m) => m in MODULE_TO_FEATURE)
+      .map((m) => ({ project_id: projectId, module_key: m, enabled: true })),
+    { onConflict: "project_id,module_key" },
+  );
+  if (modErr)
+    warnings.push(
+      /check constraint/i.test(modErr.message)
+        ? "Modules were not saved: run supabase/migrations/005_ai_text_assistant.sql in the Supabase SQL editor (it adds the AI text assistant module)."
+        : `Modules were not saved: ${modErr.message}`,
     );
-    if (modErr)
-      warnings.push(
-        /check constraint/i.test(modErr.message)
-          ? "Modules were not saved: run supabase/migrations/005_ai_text_assistant.sql in the Supabase SQL editor (it adds the AI text assistant module)."
-          : `Modules were not saved: ${modErr.message}`,
-      );
 
-    // 3. Insert confirmed facts, keeping the document they came from + the quote
-    // Placeholders the AI sometimes returns ("inferred", "not provided") are never saved.
-    const confirmedFacts = data.facts.filter(
-      (f) => f.confirmed && f.value.trim() && !isPlaceholderValue(f.value),
-    );
-    if (confirmedFacts.length > 0) {
-      const { error: factsErr } = await supabase.from("facts").insert(
-        confirmedFacts.map((f) => ({
-          project_id: projectId,
-          fact_key: f.key,
-          value: f.value,
-          source: FACT_SOURCES.includes(f.source) ? f.source : "inferred",
-          source_quote: f.quote || null,
-          confidence: f.confidence,
-          status: "confirmed",
-          confirmed_by: "Mahad",
-          confirmed_at: new Date().toISOString(),
-        })),
-      );
-      if (factsErr) throw factsErr;
-    }
-
-    // 4. Rulebook requirements
-    const { data: templates, error: tplErr } = await supabase
-      .from("requirement_templates")
-      .select("*");
-    if (tplErr) throw tplErr;
-
-    const { included: generated, skipped } = planRequirements(
-      (templates ?? []) as RequirementTemplate[],
-      data.modulesDetected,
-      confirmedFacts.map((f) => ({ fact_key: f.key, value: f.value })),
-    );
-    if (
-      activeModules.includes("ai_chat") &&
-      !(templates ?? []).some((t) => String(t.template_key).startsWith("chat."))
-    )
-      warnings.push(
-        "The AI text assistant steps aren't in the database yet: run supabase/migrations/005_ai_text_assistant.sql before creating projects with the AI text assistant.",
-      );
-
-    if (generated.length > 0) {
-      const { error: reqErr } = await supabase.from("requirements").upsert(
-        generated.map((r) => ({ project_id: projectId, ...r })),
-        { onConflict: "project_id,template_key" },
-      );
-      if (reqErr) throw reqErr;
-    }
-
-    // Give the scope approval something to approve. Needs migration 001's
-    // description column; without it the portal shows the standard text.
-    const fees = confirmedFacts.find((f) => f.key === "core.fees")?.value;
-    const descriptions: Array<[string, string]> = [
-      [
-        "core.scope_confirm",
-        buildScopeSummary(
-          activeModules,
-          data.deliverables,
-          confirmedFacts.map((f) => ({ key: f.key, value: f.value })),
-        ),
-      ],
-    ];
-    if (fees)
-      descriptions.push([
-        "core.fees_ack",
-        `Your agreement: ${fees}\n\nOn top of that, usage is billed at cost: phone numbers and minutes, text message segments and carrier (A2P) fees, email sending, and any third-party software you keep. Carrier fees are set by the carriers, not DABR.`,
-      ]);
-    for (const [key, description] of descriptions) {
-      const { error } = await supabase
-        .from("requirements")
-        .update({ description })
-        .eq("project_id", projectId)
-        .eq("template_key", key);
-      if (error && !isMissingColumnError(error))
-        warnings.push(`Couldn't save the ${key} summary: ${error.message}`);
-    }
-
-    // 5. Custom / AI-proposed questions Mahad kept, with their separate fields
-    // Last check, whatever added them (first read, plan, assistant, by hand):
-    // a question the checklist already asks, or that repeats another question,
-    // is left out so the client is never asked the same thing twice.
-    const tplByKey = new Map(
-      ((templates ?? []) as RequirementTemplate[]).map((t) => [t.template_key, t]),
-    );
-    const checklist = [
-      ...coveredFromRequirements(generated),
-      ...skipped.map((s) => {
-        const t = tplByKey.get(s.template_key);
-        return {
-          title: s.title,
-          module: t?.module ?? "core",
-          owner: "client" as const,
-          gate: t?.gate,
-          fields: fieldLabels(REQUIREMENT_CONTENT[s.template_key]?.fields),
-          covers: REQUIREMENT_CONTENT[s.template_key]?.covers ?? [],
-        };
-      }),
-    ];
-    const leftOut: Array<{ title: string; reason: string }> = [];
-    const notOnChecklist = data.questions.filter((q) => {
-      const c = coveringPreset(q, checklist);
-      if (c) leftOut.push({ title: q.title, reason: `Already asked by "${c.title}"` });
-      return !c;
-    });
-    const uniqueQuestions = dedupeQuestions(notOnChecklist);
-    for (const q of notOnChecklist)
-      if (!uniqueQuestions.includes(q))
-        leftOut.push({ title: q.title, reason: "Repeats another question in this onboarding" });
-    if (leftOut.length)
-      warnings.push(
-        `Left out ${leftOut.length} repeat question${leftOut.length === 1 ? "" : "s"}: ${leftOut
-          .map((x) => `"${x.title}" (${x.reason})`)
-          .join("; ")}.`,
-      );
-
-    let questionsSaved = 0;
-    if (uniqueQuestions.length > 0) {
-      const rows = uniqueQuestions.map((q) => ({
+  // 3. Insert confirmed facts, keeping the document they came from + the quote
+  // Placeholders the AI sometimes returns ("inferred", "not provided") are never saved.
+  const confirmedFacts = data.facts.filter(
+    (f) => f.confirmed && f.value.trim() && !isPlaceholderValue(f.value),
+  );
+  if (confirmedFacts.length > 0) {
+    const { error: factsErr } = await supabase.from("facts").insert(
+      confirmedFacts.map((f) => ({
         project_id: projectId,
-        template_key: null,
-        module: q.module,
-        title: q.title,
-        description: q.description || null,
-        fields: q.fields,
-        source: "custom",
-        type: q.type,
-        owner: "client",
-        gate: q.gate,
-        blocks: MODULE_TO_FEATURE[q.module] ?? null,
-        status: "requested",
-        due_at: new Date(Date.now() + 3 * 86_400_000).toISOString(),
-      }));
-      const { error: qErr } = await supabase.from("requirements").insert(rows);
-      if (qErr) {
-        const needsMigration =
-          isMissingColumnError(qErr) || (qErr as { code?: string }).code === "23502";
-        warnings.push(
-          needsMigration
-            ? "Custom questions were not saved: run supabase/migrations/001_custom_questions.sql in the Supabase SQL editor first."
-            : `Custom questions were not saved: ${qErr.message}`,
-        );
-      } else {
-        questionsSaved = rows.length;
-      }
-    }
+        fact_key: f.key,
+        value: f.value,
+        source: FACT_SOURCES.includes(f.source) ? f.source : "inferred",
+        source_quote: f.quote || null,
+        confidence: f.confidence,
+        status: "confirmed",
+        confirmed_by: "Mahad",
+        confirmed_at: new Date().toISOString(),
+      })),
+    );
+    if (factsErr) throw factsErr;
+  }
 
-    // 6. Gates, computed from the requirements we just created
-    await recomputeProjectGates(supabase, projectId);
-    await logEvent(supabase, projectId, "Mahad", "project_created", {
-      modules: activeModules,
-      facts: confirmedFacts.length,
-      requirements: generated.length,
-      custom_questions: questionsSaved,
-      skipped,
-      repeat_questions_left_out: leftOut,
-    });
+  // 4. Rulebook requirements
+  const { data: templates, error: tplErr } = await supabase
+    .from("requirement_templates")
+    .select("*");
+  if (tplErr) throw tplErr;
 
-    return {
-      projectId,
-      requirementsCount: generated.length + questionsSaved,
-      customQuestionsSaved: questionsSaved,
-      skipped,
-      warnings,
-    };
+  const { included: generated, skipped } = planRequirements(
+    (templates ?? []) as RequirementTemplate[],
+    data.modulesDetected,
+    confirmedFacts.map((f) => ({ fact_key: f.key, value: f.value })),
+  );
+  if (
+    activeModules.includes("ai_chat") &&
+    !(templates ?? []).some((t) => String(t.template_key).startsWith("chat."))
+  )
+    warnings.push(
+      "The AI text assistant steps aren't in the database yet: run supabase/migrations/005_ai_text_assistant.sql before creating projects with the AI text assistant.",
+    );
+
+  if (generated.length > 0) {
+    const { error: reqErr } = await supabase.from("requirements").upsert(
+      generated.map((r) => ({ project_id: projectId, ...r })),
+      { onConflict: "project_id,template_key" },
+    );
+    if (reqErr) throw reqErr;
+  }
+
+  // Give the scope approval something to approve. Needs migration 001's
+  // description column; without it the portal shows the standard text.
+  const fees = confirmedFacts.find((f) => f.key === "core.fees")?.value;
+  const descriptions: Array<[string, string]> = [
+    [
+      "core.scope_confirm",
+      buildScopeSummary(
+        activeModules,
+        data.deliverables,
+        confirmedFacts.map((f) => ({ key: f.key, value: f.value })),
+      ),
+    ],
+  ];
+  if (fees)
+    descriptions.push([
+      "core.fees_ack",
+      `Your agreement: ${fees}\n\nOn top of that, usage is billed at cost: phone numbers and minutes, text message segments and carrier (A2P) fees, email sending, and any third-party software you keep. Carrier fees are set by the carriers, not DABR.`,
+    ]);
+  for (const [key, description] of descriptions) {
+    const { error } = await supabase
+      .from("requirements")
+      .update({ description })
+      .eq("project_id", projectId)
+      .eq("template_key", key);
+    if (error && !isMissingColumnError(error))
+      warnings.push(`Couldn't save the ${key} summary: ${error.message}`);
+  }
+
+  // 5. Custom / AI-proposed questions Mahad kept, with their separate fields
+  // Last check, whatever added them (first read, plan, assistant, by hand):
+  // a question the checklist already asks, or that repeats another question,
+  // is left out so the client is never asked the same thing twice.
+  const tplByKey = new Map(
+    ((templates ?? []) as RequirementTemplate[]).map((t) => [t.template_key, t]),
+  );
+  const checklist = [
+    ...coveredFromRequirements(generated),
+    ...skipped.map((s) => {
+      const t = tplByKey.get(s.template_key);
+      return {
+        title: s.title,
+        module: t?.module ?? "core",
+        owner: "client" as const,
+        gate: t?.gate,
+        fields: fieldLabels(REQUIREMENT_CONTENT[s.template_key]?.fields),
+        covers: REQUIREMENT_CONTENT[s.template_key]?.covers ?? [],
+      };
+    }),
+  ];
+  const leftOut: Array<{ title: string; reason: string }> = [];
+  const notOnChecklist = data.questions.filter((q) => {
+    const c = coveringPreset(q, checklist);
+    if (c) leftOut.push({ title: q.title, reason: `Already asked by "${c.title}"` });
+    return !c;
   });
+  const uniqueQuestions = dedupeQuestions(notOnChecklist);
+  for (const q of notOnChecklist)
+    if (!uniqueQuestions.includes(q))
+      leftOut.push({ title: q.title, reason: "Repeats another question in this onboarding" });
+  if (leftOut.length)
+    warnings.push(
+      `Left out ${leftOut.length} repeat question${leftOut.length === 1 ? "" : "s"}: ${leftOut
+        .map((x) => `"${x.title}" (${x.reason})`)
+        .join("; ")}.`,
+    );
+
+  let questionsSaved = 0;
+  if (uniqueQuestions.length > 0) {
+    const rows = uniqueQuestions.map((q) => ({
+      project_id: projectId,
+      template_key: null,
+      module: q.module,
+      title: q.title,
+      description: q.description || null,
+      fields: q.fields,
+      source: "custom",
+      type: q.type,
+      owner: "client",
+      gate: q.gate,
+      blocks: MODULE_TO_FEATURE[q.module] ?? null,
+      status: "requested",
+      due_at: new Date(Date.now() + 3 * 86_400_000).toISOString(),
+    }));
+    const { error: qErr } = await supabase.from("requirements").insert(rows);
+    if (qErr) {
+      const needsMigration =
+        isMissingColumnError(qErr) || (qErr as { code?: string }).code === "23502";
+      warnings.push(
+        needsMigration
+          ? "Custom questions were not saved: run supabase/migrations/001_custom_questions.sql in the Supabase SQL editor first."
+          : `Custom questions were not saved: ${qErr.message}`,
+      );
+    } else {
+      questionsSaved = rows.length;
+    }
+  }
+
+  // 6. Gates, computed from the requirements we just created
+  await recomputeProjectGates(supabase, projectId);
+  await logEvent(supabase, projectId, "Mahad", "project_created", {
+    modules: activeModules,
+    facts: confirmedFacts.length,
+    requirements: generated.length,
+    custom_questions: questionsSaved,
+    skipped,
+    repeat_questions_left_out: leftOut,
+  });
+
+  return {
+    projectId,
+    requirementsCount: generated.length + questionsSaved,
+    customQuestionsSaved: questionsSaved,
+    skipped,
+    warnings,
+  };
+}
 
 const projectIdSchema = z.string().uuid("Invalid project link");
 
@@ -358,103 +358,98 @@ const PREFILL_FACT_KEYS = [
   "booking.platform",
 ];
 
-export const getProjectPortalDataFn = createServerFn({ method: "GET" })
-  .validator((projectId: string) => projectIdSchema.parse(projectId))
-  .handler(async ({ data: projectId }) => {
-    const supabase = getServiceSupabase();
+export async function getProjectPortalDataFn(input: { data: string }) {
+  const projectId = projectIdSchema.parse(input.data);
+  const supabase = getServiceSupabase();
 
-    const [
-      { data: project, error },
-      { data: requirements },
-      { data: gates },
-      { data: evidence },
-      { data: facts },
-    ] = await Promise.all([
-      supabase.from("projects").select("*").eq("id", projectId).maybeSingle(),
-      supabase
-        .from("requirements")
-        .select("*")
-        .eq("project_id", projectId)
-        .order("created_at", { ascending: true }),
-      supabase.from("gates").select("*").eq("project_id", projectId),
-      supabase
-        .from("evidence")
-        .select("requirement_id, kind, payload, created_at")
-        .eq("project_id", projectId)
-        .order("created_at", { ascending: false }),
-      // Only the facts the portal uses to pre-fill answers.
-      supabase
-        .from("facts")
-        .select("fact_key, value")
-        .eq("project_id", projectId)
-        .eq("status", "confirmed")
-        .in("fact_key", PREFILL_FACT_KEYS),
-    ]);
-    if (error) throw error;
+  const [
+    { data: project, error },
+    { data: requirements },
+    { data: gates },
+    { data: evidence },
+    { data: facts },
+  ] = await Promise.all([
+    supabase.from("projects").select("*").eq("id", projectId).maybeSingle(),
+    supabase
+      .from("requirements")
+      .select("*")
+      .eq("project_id", projectId)
+      .order("created_at", { ascending: true }),
+    supabase.from("gates").select("*").eq("project_id", projectId),
+    supabase
+      .from("evidence")
+      .select("requirement_id, kind, payload, created_at")
+      .eq("project_id", projectId)
+      .order("created_at", { ascending: false }),
+    // Only the facts the portal uses to pre-fill answers.
+    supabase
+      .from("facts")
+      .select("fact_key, value")
+      .eq("project_id", projectId)
+      .eq("status", "confirmed")
+      .in("fact_key", PREFILL_FACT_KEYS),
+  ]);
+  if (error) throw error;
 
-    // Clients never see "GHL": it's the Dabr Platform to them (incl. AI-written questions).
-    const forClient = (requirements ?? []).map((r) => ({
-      ...r,
-      title: clientText(r.title as string),
-      description: clientText(r.description as string | null),
-      rejection_reason: clientText(r.rejection_reason as string | null),
-      fields: Array.isArray(r.fields)
-        ? (r.fields as RequirementField[]).map(clientField)
-        : r.fields,
-    }));
-    return {
-      project,
-      requirements: forClient,
-      gates: gates ?? [],
-      evidence: evidence ?? [],
-      facts: (facts ?? []).map((f) => ({
-        fact_key: String(f.fact_key),
-        value: typeof f.value === "string" ? f.value : JSON.stringify(f.value ?? ""),
-      })),
-    };
-  });
+  // Clients never see "GHL": it's the Dabr Platform to them (incl. AI-written questions).
+  const forClient = (requirements ?? []).map((r) => ({
+    ...r,
+    title: clientText(r.title as string),
+    description: clientText(r.description as string | null),
+    rejection_reason: clientText(r.rejection_reason as string | null),
+    fields: Array.isArray(r.fields) ? (r.fields as RequirementField[]).map(clientField) : r.fields,
+  }));
+  return {
+    project,
+    requirements: forClient,
+    gates: gates ?? [],
+    evidence: evidence ?? [],
+    facts: (facts ?? []).map((f) => ({
+      fact_key: String(f.fact_key),
+      value: typeof f.value === "string" ? f.value : JSON.stringify(f.value ?? ""),
+    })),
+  };
+}
 
-export const getProjectDetailFn = createServerFn({ method: "GET" })
-  .validator((projectId: string) => projectIdSchema.parse(projectId))
-  .handler(async ({ data: projectId }) => {
-    const supabase = getServiceSupabase();
-    const [project, requirements, gates, evidence, verifications, facts, events] =
-      await Promise.all([
-        supabase.from("projects").select("*").eq("id", projectId).maybeSingle(),
-        supabase.from("requirements").select("*").eq("project_id", projectId).order("created_at"),
-        supabase.from("gates").select("*").eq("project_id", projectId),
-        supabase
-          .from("evidence")
-          .select("requirement_id, kind, payload, created_at")
-          .eq("project_id", projectId)
-          .order("created_at", { ascending: false }),
-        supabase
-          .from("verifications")
-          .select("requirement_id, check_key, result, message, verified_by, created_at")
-          .eq("project_id", projectId)
-          .order("created_at", { ascending: false }),
-        supabase
-          .from("facts")
-          .select("fact_key, value, source, source_quote, confidence")
-          .eq("project_id", projectId),
-        supabase
-          .from("events")
-          .select("actor, event_type, payload, created_at")
-          .eq("project_id", projectId)
-          .order("created_at", { ascending: false })
-          .limit(40),
-      ]);
-    if (project.error) throw project.error;
-    return {
-      project: project.data,
-      requirements: requirements.data ?? [],
-      gates: gates.data ?? [],
-      evidence: evidence.data ?? [],
-      verifications: verifications.data ?? [],
-      facts: facts.data ?? [],
-      events: events.data ?? [],
-    };
-  });
+export async function getProjectDetailFn(input: { data: string }) {
+  const projectId = projectIdSchema.parse(input.data);
+  const supabase = getServiceSupabase();
+  const [project, requirements, gates, evidence, verifications, facts, events] = await Promise.all([
+    supabase.from("projects").select("*").eq("id", projectId).maybeSingle(),
+    supabase.from("requirements").select("*").eq("project_id", projectId).order("created_at"),
+    supabase.from("gates").select("*").eq("project_id", projectId),
+    supabase
+      .from("evidence")
+      .select("requirement_id, kind, payload, created_at")
+      .eq("project_id", projectId)
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("verifications")
+      .select("requirement_id, check_key, result, message, verified_by, created_at")
+      .eq("project_id", projectId)
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("facts")
+      .select("fact_key, value, source, source_quote, confidence")
+      .eq("project_id", projectId),
+    supabase
+      .from("events")
+      .select("actor, event_type, payload, created_at")
+      .eq("project_id", projectId)
+      .order("created_at", { ascending: false })
+      .limit(40),
+  ]);
+  if (project.error) throw project.error;
+  return {
+    project: project.data,
+    requirements: requirements.data ?? [],
+    gates: gates.data ?? [],
+    evidence: evidence.data ?? [],
+    verifications: verifications.data ?? [],
+    facts: facts.data ?? [],
+    events: events.data ?? [],
+  };
+}
 
 const submitSchema = z
   .object({
@@ -472,131 +467,129 @@ const submitSchema = z
 
 export type SubmitRequirementInput = z.input<typeof submitSchema>;
 
-export const submitRequirementFn = createServerFn({ method: "POST" })
-  .validator((input: SubmitRequirementInput) => submitSchema.parse(input))
-  .handler(async ({ data }) => {
-    const supabase = getServiceSupabase();
+export async function submitRequirementFn(input: { data: SubmitRequirementInput }) {
+  const data = submitSchema.parse(input.data);
+  const supabase = getServiceSupabase();
 
-    const { data: req, error: reqErr } = await supabase
-      .from("requirements")
-      .select("id, project_id, template_key, owner, status, type")
-      .eq("id", data.requirementId)
-      .maybeSingle();
-    if (reqErr) throw reqErr;
-    if (!req || req.project_id !== data.projectId) throw new Error("This step was not found.");
-    if (req.owner !== "client") throw new Error("This step is handled by the DABR team.");
-    if (req.status === "verified" || req.status === "waived") {
-      throw new Error("This step is already complete.");
-    }
+  const { data: req, error: reqErr } = await supabase
+    .from("requirements")
+    .select("id, project_id, template_key, owner, status, type")
+    .eq("id", data.requirementId)
+    .maybeSingle();
+  if (reqErr) throw reqErr;
+  if (!req || req.project_id !== data.projectId) throw new Error("This step was not found.");
+  if (req.owner !== "client") throw new Error("This step is handled by the DABR team.");
+  if (req.status === "verified" || req.status === "waived") {
+    throw new Error("This step is already complete.");
+  }
 
-    const { error: evErr } = await supabase.from("evidence").insert({
-      requirement_id: data.requirementId,
-      project_id: data.projectId,
-      kind: data.stuck ? "text" : data.kind,
-      payload: { value: data.value, fields: data.stuck ? {} : data.fields, stuck: data.stuck },
-    });
-    if (evErr) throw evErr;
+  const { error: evErr } = await supabase.from("evidence").insert({
+    requirement_id: data.requirementId,
+    project_id: data.projectId,
+    kind: data.stuck ? "text" : data.kind,
+    payload: { value: data.value, fields: data.stuck ? {} : data.fields, stuck: data.stuck },
+  });
+  if (evErr) throw evErr;
 
-    // Stuck: no checks, straight to Mahad with the client's explanation.
-    if (data.stuck) {
-      const { error } = await supabase
-        .from("requirements")
-        .update({
-          status: "submitted",
-          rejection_reason: null,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", data.requirementId);
-      if (error) throw error;
-      await recomputeProjectGates(supabase, data.projectId);
-      await logEvent(supabase, data.projectId, "client", "requirement_stuck", {
-        requirement_id: data.requirementId,
-        note: data.value.slice(0, 500),
-      });
-      return { status: "submitted", checks: [] };
-    }
-
-    // Automated checks attached to the rulebook template
-    let checkKeys: string[] = [];
-    if (req.template_key) {
-      const { data: tpl } = await supabase
-        .from("requirement_templates")
-        .select("checks")
-        .eq("template_key", req.template_key)
-        .maybeSingle();
-      checkKeys = (tpl?.checks as string[] | null) ?? [];
-    }
-    // The client's own domains, so policy pages elsewhere (wix.com...) are caught.
-    const clientDomains: string[] = [];
-    if (checkKeys.includes("privacy_page_live")) {
-      const { data: domainFacts } = await supabase
-        .from("facts")
-        .select("value")
-        .eq("project_id", data.projectId)
-        .in("fact_key", ["domain.url", "website.url"]);
-      for (const f of domainFacts ?? [])
-        if (typeof f.value === "string") clientDomains.push(f.value);
-      const { data: a2pReq } = await supabase
-        .from("requirements")
-        .select("id")
-        .eq("project_id", data.projectId)
-        .eq("template_key", "a2p.registration_data")
-        .maybeSingle();
-      if (a2pReq) {
-        const { data: ev } = await supabase
-          .from("evidence")
-          .select("payload")
-          .eq("requirement_id", a2pReq.id)
-          .order("created_at", { ascending: false })
-          .limit(1)
-          .maybeSingle();
-        const site = (ev?.payload as { fields?: Record<string, string> } | null)?.fields?.website;
-        if (site) clientDomains.push(site);
-      }
-    }
-    const runs = await runAutoChecks(checkKeys, data.fields, data.value, { clientDomains });
-    if (runs.length > 0) {
-      const { error: vErr } = await supabase.from("verifications").insert(
-        runs.map((r) => ({
-          requirement_id: data.requirementId,
-          project_id: data.projectId,
-          check_key: r.check_key,
-          result: r.result,
-          message: r.message,
-          details: r.details,
-          verified_by: "automated",
-        })),
-      );
-      if (vErr) console.warn("[verifications] insert failed", vErr.message);
-    }
-
-    const failed = runs.filter((r) => r.result === "fail");
-    // A client's own approval is the evidence; everything else needs Mahad's review.
-    const nextStatus =
-      failed.length > 0 ? "rejected" : data.kind === "approval" ? "verified" : "submitted";
-
+  // Stuck: no checks, straight to Mahad with the client's explanation.
+  if (data.stuck) {
     const { error } = await supabase
       .from("requirements")
       .update({
-        status: nextStatus,
-        rejection_reason: failed.length > 0 ? failed.map((f) => f.message).join(" ") : null,
+        status: "submitted",
+        rejection_reason: null,
         updated_at: new Date().toISOString(),
       })
       .eq("id", data.requirementId);
     if (error) throw error;
-
     await recomputeProjectGates(supabase, data.projectId);
-    await logEvent(supabase, data.projectId, "client", "requirement_submitted", {
+    await logEvent(supabase, data.projectId, "client", "requirement_stuck", {
       requirement_id: data.requirementId,
-      status: nextStatus,
-      checks: runs.map((r) => ({ key: r.check_key, result: r.result })),
+      note: data.value.slice(0, 500),
     });
+    return { status: "submitted", checks: [] };
+  }
 
-    return {
+  // Automated checks attached to the rulebook template
+  let checkKeys: string[] = [];
+  if (req.template_key) {
+    const { data: tpl } = await supabase
+      .from("requirement_templates")
+      .select("checks")
+      .eq("template_key", req.template_key)
+      .maybeSingle();
+    checkKeys = (tpl?.checks as string[] | null) ?? [];
+  }
+  // The client's own domains, so policy pages elsewhere (wix.com...) are caught.
+  const clientDomains: string[] = [];
+  if (checkKeys.includes("privacy_page_live")) {
+    const { data: domainFacts } = await supabase
+      .from("facts")
+      .select("value")
+      .eq("project_id", data.projectId)
+      .in("fact_key", ["domain.url", "website.url"]);
+    for (const f of domainFacts ?? []) if (typeof f.value === "string") clientDomains.push(f.value);
+    const { data: a2pReq } = await supabase
+      .from("requirements")
+      .select("id")
+      .eq("project_id", data.projectId)
+      .eq("template_key", "a2p.registration_data")
+      .maybeSingle();
+    if (a2pReq) {
+      const { data: ev } = await supabase
+        .from("evidence")
+        .select("payload")
+        .eq("requirement_id", a2pReq.id)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      const site = (ev?.payload as { fields?: Record<string, string> } | null)?.fields?.website;
+      if (site) clientDomains.push(site);
+    }
+  }
+  const runs = await runAutoChecks(checkKeys, data.fields, data.value, { clientDomains });
+  if (runs.length > 0) {
+    const { error: vErr } = await supabase.from("verifications").insert(
+      runs.map((r) => ({
+        requirement_id: data.requirementId,
+        project_id: data.projectId,
+        check_key: r.check_key,
+        result: r.result,
+        message: r.message,
+        details: r.details,
+        verified_by: "automated",
+      })),
+    );
+    if (vErr) console.warn("[verifications] insert failed", vErr.message);
+  }
+
+  const failed = runs.filter((r) => r.result === "fail");
+  // A client's own approval is the evidence; everything else needs Mahad's review.
+  const nextStatus =
+    failed.length > 0 ? "rejected" : data.kind === "approval" ? "verified" : "submitted";
+
+  const { error } = await supabase
+    .from("requirements")
+    .update({
       status: nextStatus,
-      checks: runs.map((r) => ({ check_key: r.check_key, result: r.result, message: r.message })),
-    };
+      rejection_reason: failed.length > 0 ? failed.map((f) => f.message).join(" ") : null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", data.requirementId);
+  if (error) throw error;
+
+  await recomputeProjectGates(supabase, data.projectId);
+  await logEvent(supabase, data.projectId, "client", "requirement_submitted", {
+    requirement_id: data.requirementId,
+    status: nextStatus,
+    checks: runs.map((r) => ({ key: r.check_key, result: r.result })),
   });
+
+  return {
+    status: nextStatus,
+    checks: runs.map((r) => ({ check_key: r.check_key, result: r.result, message: r.message })),
+  };
+}
 
 const deleteSchema = z.object({
   projectIds: z.array(z.string().uuid()).min(1).max(200),
@@ -608,15 +601,14 @@ export type DeleteProjectsInput = z.input<typeof deleteSchema>;
  * Permanently deletes onboardings. Requirements, answers, checks, gates, facts
  * and history go with them (the tables cascade on project_id).
  */
-export const deleteProjectsFn = createServerFn({ method: "POST" })
-  .validator((input: z.input<typeof deleteSchema>) => deleteSchema.parse(input))
-  .handler(async ({ data }) => {
-    const supabase = getServiceSupabase();
-    const { data: deleted, error } = await supabase
-      .from("projects")
-      .delete()
-      .in("id", data.projectIds)
-      .select("id");
-    if (error) throw error;
-    return { deleted: (deleted ?? []).length };
-  });
+export async function deleteProjectsFn(input: { data: z.input<typeof deleteSchema> }) {
+  const data = deleteSchema.parse(input.data);
+  const supabase = getServiceSupabase();
+  const { data: deleted, error } = await supabase
+    .from("projects")
+    .delete()
+    .in("id", data.projectIds)
+    .select("id");
+  if (error) throw error;
+  return { deleted: (deleted ?? []).length };
+}

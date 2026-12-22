@@ -1,4 +1,3 @@
-import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getServiceSupabase, logEvent, recomputeProjectGates } from "@/server/db";
@@ -111,77 +110,74 @@ const verifySchema = z
 
 export type VerifyRequirementInput = z.input<typeof verifySchema>;
 
-export const verifyRequirementFn = createServerFn({ method: "POST" })
-  .validator((input: VerifyRequirementInput) => verifySchema.parse(input))
-  .handler(async ({ data }) => {
-    const supabase = getServiceSupabase();
-    const now = new Date().toISOString();
+export async function verifyRequirementFn(input: { data: VerifyRequirementInput }) {
+  const data = verifySchema.parse(input.data);
+  const supabase = getServiceSupabase();
+  const now = new Date().toISOString();
 
-    const { data: req, error: reqErr } = await supabase
-      .from("requirements")
-      .select("id, project_id, template_key, title")
-      .eq("id", data.requirementId)
+  const { data: req, error: reqErr } = await supabase
+    .from("requirements")
+    .select("id, project_id, template_key, title")
+    .eq("id", data.requirementId)
+    .maybeSingle();
+  if (reqErr) throw reqErr;
+  if (!req || req.project_id !== data.projectId) throw new Error("Requirement not found.");
+
+  const updatePayload =
+    data.action === "verify"
+      ? { status: "verified", rejection_reason: null, waiver_reason: null, waived_by: null }
+      : data.action === "reject"
+        ? { status: "rejected", rejection_reason: data.reason }
+        : data.action === "waive"
+          ? { status: "waived", waiver_reason: data.reason, waived_by: "Mahad" }
+          : { status: "requested", rejection_reason: null, waiver_reason: null, waived_by: null };
+
+  const { error } = await supabase
+    .from("requirements")
+    .update({ ...updatePayload, updated_at: now })
+    .eq("id", data.requirementId);
+  if (error) throw error;
+
+  // Record Mahad's manual checks (e.g. "access actually works") against the template.
+  if ((data.action === "verify" || data.action === "reject") && req.template_key) {
+    const { data: tpl } = await supabase
+      .from("requirement_templates")
+      .select("checks")
+      .eq("template_key", req.template_key)
       .maybeSingle();
-    if (reqErr) throw reqErr;
-    if (!req || req.project_id !== data.projectId) throw new Error("Requirement not found.");
-
-    const updatePayload =
-      data.action === "verify"
-        ? { status: "verified", rejection_reason: null, waiver_reason: null, waived_by: null }
-        : data.action === "reject"
-          ? { status: "rejected", rejection_reason: data.reason }
-          : data.action === "waive"
-            ? { status: "waived", waiver_reason: data.reason, waived_by: "Mahad" }
-            : { status: "requested", rejection_reason: null, waiver_reason: null, waived_by: null };
-
-    const { error } = await supabase
-      .from("requirements")
-      .update({ ...updatePayload, updated_at: now })
-      .eq("id", data.requirementId);
-    if (error) throw error;
-
-    // Record Mahad's manual checks (e.g. "access actually works") against the template.
-    if ((data.action === "verify" || data.action === "reject") && req.template_key) {
-      const { data: tpl } = await supabase
-        .from("requirement_templates")
-        .select("checks")
-        .eq("template_key", req.template_key)
-        .maybeSingle();
-      const manual = ((tpl?.checks as string[] | null) ?? []).filter(
-        (c) => !AUTOMATED_CHECKS.has(c),
+    const manual = ((tpl?.checks as string[] | null) ?? []).filter((c) => !AUTOMATED_CHECKS.has(c));
+    if (manual.length > 0) {
+      const { error: vErr } = await supabase.from("verifications").insert(
+        manual.map((check_key) => ({
+          requirement_id: data.requirementId,
+          project_id: data.projectId,
+          check_key,
+          result: data.action === "verify" ? "pass" : "fail",
+          message: data.action === "verify" ? "Confirmed by Mahad" : data.reason,
+          verified_by: "Mahad",
+        })),
       );
-      if (manual.length > 0) {
-        const { error: vErr } = await supabase.from("verifications").insert(
-          manual.map((check_key) => ({
-            requirement_id: data.requirementId,
-            project_id: data.projectId,
-            check_key,
-            result: data.action === "verify" ? "pass" : "fail",
-            message: data.action === "verify" ? "Confirmed by Mahad" : data.reason,
-            verified_by: "Mahad",
-          })),
-        );
-        if (vErr) console.warn("[verifications] insert failed", vErr.message);
-      }
+      if (vErr) console.warn("[verifications] insert failed", vErr.message);
     }
+  }
 
-    const synced =
-      data.action === "verify"
-        ? await syncFactsAndRulebook(supabase, data.projectId, data.requirementId, req.template_key)
-        : { facts: [], added: [] };
+  const synced =
+    data.action === "verify"
+      ? await syncFactsAndRulebook(supabase, data.projectId, data.requirementId, req.template_key)
+      : { facts: [], added: [] };
 
-    const progress = await recomputeProjectGates(supabase, data.projectId);
-    await logEvent(supabase, data.projectId, "Mahad", `requirement_${data.action}`, {
-      requirement_id: data.requirementId,
-      title: req.title,
-      reason: data.reason ?? null,
-      ...(synced.facts.length
-        ? { facts_updated: synced.facts, requirements_added: synced.added }
-        : {}),
-    });
-
-    return { ok: true, currentGate: progress.currentGate, added: synced.added };
+  const progress = await recomputeProjectGates(supabase, data.projectId);
+  await logEvent(supabase, data.projectId, "Mahad", `requirement_${data.action}`, {
+    requirement_id: data.requirementId,
+    title: req.title,
+    reason: data.reason ?? null,
+    ...(synced.facts.length
+      ? { facts_updated: synced.facts, requirements_added: synced.added }
+      : {}),
   });
+
+  return { ok: true, currentGate: progress.currentGate, added: synced.added };
+}
 
 const briefSchema = z.object({
   requirementId: z.string().uuid(),
@@ -195,30 +191,29 @@ export type SetRequirementBriefInput = z.input<typeof briefSchema>;
  * Sets what the client is asked to approve (a link to the script, the copy,
  * the handoff rules...). Approvals without it stay off the client's to-do list.
  */
-export const setRequirementBriefFn = createServerFn({ method: "POST" })
-  .validator((input: z.input<typeof briefSchema>) => briefSchema.parse(input))
-  .handler(async ({ data }) => {
-    const supabase = getServiceSupabase();
-    const { data: req, error: reqErr } = await supabase
-      .from("requirements")
-      .select("id, project_id, title")
-      .eq("id", data.requirementId)
-      .maybeSingle();
-    if (reqErr) throw reqErr;
-    if (!req || req.project_id !== data.projectId) throw new Error("Requirement not found.");
-    const { error } = await supabase
-      .from("requirements")
-      .update({ description: data.description || null, updated_at: new Date().toISOString() })
-      .eq("id", data.requirementId);
-    if (error) throw error;
-    await logEvent(supabase, data.projectId, "Mahad", "requirement_brief_set", {
-      requirement_id: data.requirementId,
-      title: req.title,
-    });
-    return { ok: true };
+export async function setRequirementBriefFn(input: { data: z.input<typeof briefSchema> }) {
+  const data = briefSchema.parse(input.data);
+  const supabase = getServiceSupabase();
+  const { data: req, error: reqErr } = await supabase
+    .from("requirements")
+    .select("id, project_id, title")
+    .eq("id", data.requirementId)
+    .maybeSingle();
+  if (reqErr) throw reqErr;
+  if (!req || req.project_id !== data.projectId) throw new Error("Requirement not found.");
+  const { error } = await supabase
+    .from("requirements")
+    .update({ description: data.description || null, updated_at: new Date().toISOString() })
+    .eq("id", data.requirementId);
+  if (error) throw error;
+  await logEvent(supabase, data.projectId, "Mahad", "requirement_brief_set", {
+    requirement_id: data.requirementId,
+    title: req.title,
   });
+  return { ok: true };
+}
 
-export const getAdminBoardDataFn = createServerFn({ method: "GET" }).handler(async () => {
+export async function getAdminBoardDataFn() {
   const supabase = getServiceSupabase();
   const [projects, requirements, evidence, verifications, facts] = await Promise.all([
     supabase.from("projects").select("*").order("created_at", { ascending: false }),
@@ -248,4 +243,4 @@ export const getAdminBoardDataFn = createServerFn({ method: "GET" }).handler(asy
       value: typeof f.value === "string" ? f.value : JSON.stringify(f.value ?? ""),
     })),
   };
-});
+}

@@ -1,4 +1,3 @@
-import { createServerFn } from "@tanstack/react-start";
 import {
   FACT_CATALOG,
   RULEBOOK_SWITCHES,
@@ -589,64 +588,65 @@ export function verifiedQuote(quote: string, text: string): string | undefined {
   return squash(text).includes(q) ? quote.trim().slice(0, 300) : undefined;
 }
 
-export const extractChunkFn = createServerFn({ method: "POST" })
-  .validator((input: ChunkExtractionInput) => input)
-  .handler(async ({ data }: { data: ChunkExtractionInput }): Promise<ChunkExtractionResult> => {
-    const prompt = `Document source: ${data.sourceLabel}\n\n${data.text}`;
-    const { text: rawResponse, retries } = await callModel(prompt, EXTRACTION_SYSTEM_PROMPT(), {
-      feature: "extraction",
-    });
-
-    const parsed =
-      parseModelJson<{
-        modules_detected?: unknown;
-        facts?: unknown;
-        proposed_questions?: unknown;
-        contradictions?: unknown;
-      }>(rawResponse) ?? {};
-
-    const facts = (Array.isArray(parsed.facts) ? parsed.facts : [])
-      .filter((f): f is Record<string, unknown> => Boolean(f) && typeof f === "object")
-      .filter((f) => typeof f.key === "string" && f.value !== undefined && f.value !== null)
-      .map((f): Record<string, unknown> & { value: string } => ({
-        ...f,
-        value: typeof f.value === "string" ? f.value : JSON.stringify(f.value),
-      }))
-      // "inferred", "not provided"...: the AI had nothing, so there is no fact.
-      .filter((f) => !isPlaceholderValue(f.value as string))
-      .map((f): Record<string, unknown> & { key: string; value: string } => ({
-        ...f,
-        key: canonicalFactKey(String(f.key)),
-      }))
-      .filter((f) => groundedUnknown(f.key, f.value, data.text))
-      .map((f) => ({
-        key: f.key,
-        value: f.value as string,
-        // The document is the source; the quote is kept only if it is really in it.
-        source: data.sourceLabel,
-        quote: verifiedQuote(
-          typeof f.quote === "string" ? f.quote : typeof f.source === "string" ? f.source : "",
-          data.text,
-        ),
-        confidence: (["high", "medium", "low"].includes(f.confidence as string)
-          ? f.confidence
-          : "low") as "high" | "medium" | "low",
-      }));
-
-    return {
-      chunkIndex: data.chunkIndex,
-      modules_detected: Array.isArray(parsed.modules_detected)
-        ? parsed.modules_detected.filter((m): m is string => typeof m === "string")
-        : [],
-      facts,
-      proposed_questions: sanitizeQuestions(parsed.proposed_questions),
-      contradictions: Array.isArray(parsed.contradictions)
-        ? (parsed.contradictions as ChunkExtractionResult["contradictions"])
-        : [],
-      rawResponse,
-      retries,
-    };
+export async function extractChunkFn(input: {
+  data: ChunkExtractionInput;
+}): Promise<ChunkExtractionResult> {
+  const data = input.data;
+  const prompt = `Document source: ${data.sourceLabel}\n\n${data.text}`;
+  const { text: rawResponse, retries } = await callModel(prompt, EXTRACTION_SYSTEM_PROMPT(), {
+    feature: "extraction",
   });
+
+  const parsed =
+    parseModelJson<{
+      modules_detected?: unknown;
+      facts?: unknown;
+      proposed_questions?: unknown;
+      contradictions?: unknown;
+    }>(rawResponse) ?? {};
+
+  const facts = (Array.isArray(parsed.facts) ? parsed.facts : [])
+    .filter((f): f is Record<string, unknown> => Boolean(f) && typeof f === "object")
+    .filter((f) => typeof f.key === "string" && f.value !== undefined && f.value !== null)
+    .map((f): Record<string, unknown> & { value: string } => ({
+      ...f,
+      value: typeof f.value === "string" ? f.value : JSON.stringify(f.value),
+    }))
+    // "inferred", "not provided"...: the AI had nothing, so there is no fact.
+    .filter((f) => !isPlaceholderValue(f.value as string))
+    .map((f): Record<string, unknown> & { key: string; value: string } => ({
+      ...f,
+      key: canonicalFactKey(String(f.key)),
+    }))
+    .filter((f) => groundedUnknown(f.key, f.value, data.text))
+    .map((f) => ({
+      key: f.key,
+      value: f.value as string,
+      // The document is the source; the quote is kept only if it is really in it.
+      source: data.sourceLabel,
+      quote: verifiedQuote(
+        typeof f.quote === "string" ? f.quote : typeof f.source === "string" ? f.source : "",
+        data.text,
+      ),
+      confidence: (["high", "medium", "low"].includes(f.confidence as string)
+        ? f.confidence
+        : "low") as "high" | "medium" | "low",
+    }));
+
+  return {
+    chunkIndex: data.chunkIndex,
+    modules_detected: Array.isArray(parsed.modules_detected)
+      ? parsed.modules_detected.filter((m): m is string => typeof m === "string")
+      : [],
+    facts,
+    proposed_questions: sanitizeQuestions(parsed.proposed_questions),
+    contradictions: Array.isArray(parsed.contradictions)
+      ? (parsed.contradictions as ChunkExtractionResult["contradictions"])
+      : [],
+    rawResponse,
+    retries,
+  };
+}
 
 export interface AdminChatMessage {
   role: "admin" | "ai";
@@ -716,22 +716,21 @@ function questionForPrompt(q: ProposedQuestion) {
   };
 }
 
-export const adminQuestionChatFn = createServerFn({ method: "POST" })
-  .validator((input: AdminChatInput) => input)
-  .handler(async ({ data }: { data: AdminChatInput }) => {
-    const history = (data.history ?? [])
-      .slice(-12)
-      .map((m) => `${m.role === "admin" ? "Mahad" : "You"}: ${m.text.slice(0, 1500)}`)
-      .join("\n");
-    const prompt = `Modules in scope: ${(data.modules ?? []).join(", ") || "(not set)"}
+export async function adminQuestionChatFn(input: { data: AdminChatInput }) {
+  const data = input.data;
+  const history = (data.history ?? [])
+    .slice(-12)
+    .map((m) => `${m.role === "admin" ? "Mahad" : "You"}: ${m.text.slice(0, 1500)}`)
+    .join("\n");
+  const prompt = `Modules in scope: ${(data.modules ?? []).join(", ") || "(not set)"}
 Confirmed facts so far: ${
-      (data.confirmedFacts ?? []).length
-        ? data
-            .confirmedFacts!.slice(0, 40)
-            .map((f) => `${f.key}=${f.value}`)
-            .join("; ")
-        : "(none)"
-    }
+    (data.confirmedFacts ?? []).length
+      ? data
+          .confirmedFacts!.slice(0, 40)
+          .map((f) => `${f.key}=${f.value}`)
+          .join("; ")
+      : "(none)"
+  }
 Current client questions (JSON): ${JSON.stringify(data.currentQuestions.map(questionForPrompt)).slice(0, 14000)}
 Already on the preset checklist (don't repeat these): ${JSON.stringify((data.coveredTitles ?? []).slice(0, 80))}
 Scope, Q&A & transcript context: ${data.sowSummary.slice(0, 12000)}
@@ -741,50 +740,50 @@ ${history || "(none)"}
 
 Mahad: ${data.message.slice(0, 2000)}`;
 
-    const res = await callModel(prompt, CHAT_SYSTEM_PROMPT, { feature: "question assistant" });
-    const parsed = parseModelJson<{ reply?: unknown; proposal?: unknown }>(res.text);
-    if (!parsed) {
-      return {
-        reply: "Sorry, the AI sent back something I couldn't read. Please try rephrasing.",
-        proposal: null as QuestionProposal | null,
-      };
-    }
-
-    const ids = new Set(data.currentQuestions.map((q) => q.id));
-    const raw = (
-      parsed.proposal && typeof parsed.proposal === "object" ? parsed.proposal : null
-    ) as Record<string, unknown> | null;
-    let proposal: QuestionProposal | null = null;
-    if (raw) {
-      const list = (v: unknown) => (Array.isArray(v) ? v : []) as Array<Record<string, unknown>>;
-      const add = sanitizeQuestions(list(raw.add)).map((q) => ({ ...q, id: "" }));
-      const update = list(raw.update)
-        .filter((u) => typeof u.id === "string" && ids.has(u.id) && u.question)
-        .flatMap((u) => {
-          const [q] = sanitizeQuestions([u.question]);
-          return q
-            ? [
-                {
-                  id: u.id as string,
-                  change: typeof u.change === "string" ? u.change : "",
-                  question: { ...q, id: u.id as string },
-                },
-              ]
-            : [];
-        });
-      const remove = list(raw.remove)
-        .filter((r) => typeof r.id === "string" && ids.has(r.id))
-        .map((r) => ({ id: r.id as string, reason: typeof r.reason === "string" ? r.reason : "" }));
-      if (add.length || update.length || remove.length)
-        proposal = {
-          summary: typeof raw.summary === "string" ? raw.summary : "",
-          add,
-          update,
-          remove,
-        };
-    }
+  const res = await callModel(prompt, CHAT_SYSTEM_PROMPT, { feature: "question assistant" });
+  const parsed = parseModelJson<{ reply?: unknown; proposal?: unknown }>(res.text);
+  if (!parsed) {
     return {
-      reply: typeof parsed.reply === "string" && parsed.reply ? parsed.reply : "OK.",
-      proposal,
+      reply: "Sorry, the AI sent back something I couldn't read. Please try rephrasing.",
+      proposal: null as QuestionProposal | null,
     };
-  });
+  }
+
+  const ids = new Set(data.currentQuestions.map((q) => q.id));
+  const raw = (
+    parsed.proposal && typeof parsed.proposal === "object" ? parsed.proposal : null
+  ) as Record<string, unknown> | null;
+  let proposal: QuestionProposal | null = null;
+  if (raw) {
+    const list = (v: unknown) => (Array.isArray(v) ? v : []) as Array<Record<string, unknown>>;
+    const add = sanitizeQuestions(list(raw.add)).map((q) => ({ ...q, id: "" }));
+    const update = list(raw.update)
+      .filter((u) => typeof u.id === "string" && ids.has(u.id) && u.question)
+      .flatMap((u) => {
+        const [q] = sanitizeQuestions([u.question]);
+        return q
+          ? [
+              {
+                id: u.id as string,
+                change: typeof u.change === "string" ? u.change : "",
+                question: { ...q, id: u.id as string },
+              },
+            ]
+          : [];
+      });
+    const remove = list(raw.remove)
+      .filter((r) => typeof r.id === "string" && ids.has(r.id))
+      .map((r) => ({ id: r.id as string, reason: typeof r.reason === "string" ? r.reason : "" }));
+    if (add.length || update.length || remove.length)
+      proposal = {
+        summary: typeof raw.summary === "string" ? raw.summary : "",
+        add,
+        update,
+        remove,
+      };
+  }
+  return {
+    reply: typeof parsed.reply === "string" && parsed.reply ? parsed.reply : "OK.",
+    proposal,
+  };
+}

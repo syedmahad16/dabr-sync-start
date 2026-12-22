@@ -12,7 +12,6 @@
  * 4. Cleans the result: removes anything the preset checklist or the facts
  *    already cover, merges near-duplicates, and orders by when it's needed.
  */
-import { createServerFn } from "@tanstack/react-start";
 import { GATE_ORDER } from "@/lib/domain";
 import { detectPlatforms, playbookForPrompt } from "@/lib/platform-playbook";
 import { REQUIREMENT_CONTENT } from "@/lib/requirement-content";
@@ -222,208 +221,207 @@ function splitDrafts(
 
 /* ─────────────────────────── server fn ─────────────────────────── */
 
-export const planQuestionsFn = createServerFn({ method: "POST" })
-  .validator((input: PlanQuestionsInput) => input)
-  .handler(async ({ data }: { data: PlanQuestionsInput }): Promise<PlanQuestionsResult> => {
-    const warnings: string[] = [];
-    const modules = Array.from(resolveActiveModules(data.modules ?? []));
-    const confirmed = (data.facts ?? []).filter((f) => f.confirmed && f.value?.trim());
+export async function planQuestionsFn(input: {
+  data: PlanQuestionsInput;
+}): Promise<PlanQuestionsResult> {
+  const data = input.data;
+  const warnings: string[] = [];
+  const modules = Array.from(resolveActiveModules(data.modules ?? []));
+  const confirmed = (data.facts ?? []).filter((f) => f.confirmed && f.value?.trim());
 
-    // 1. Preset checklist for this project (plus intentionally skipped items so AI won't re-ask them)
-    let covered: CoveredRequirement[] = [];
-    let skippedCovered: CoveredRequirement[] = [];
-    try {
-      const supabase = getServiceSupabase();
-      const { data: templates, error } = await supabase.from("requirement_templates").select("*");
-      if (error) throw error;
-      const tplList = (templates ?? []) as RequirementTemplate[];
-      const planned = planRequirements(
-        tplList,
-        data.modules ?? [],
-        confirmed.map((f) => ({ fact_key: f.key, value: f.value })),
-      );
-      covered = planned.included.map((r) => ({
-        title: r.title,
-        module: r.module,
-        owner: r.owner,
-        gate: r.gate,
-        fields: fieldLabels(REQUIREMENT_CONTENT[r.template_key]?.fields),
-        covers: REQUIREMENT_CONTENT[r.template_key]?.covers ?? [],
-      }));
-      const tplByKey = new Map(tplList.map((t) => [t.template_key, t]));
-      skippedCovered = planned.skipped.map((s) => {
-        const t = tplByKey.get(s.template_key);
-        return {
-          title: s.title,
-          module: t?.module ?? "core",
-          owner: "client" as const,
-          gate: t?.gate,
-          fields: fieldLabels(REQUIREMENT_CONTENT[s.template_key]?.fields),
-          covers: REQUIREMENT_CONTENT[s.template_key]?.covers ?? [],
-        };
-      });
-    } catch (err) {
-      warnings.push(
-        `Couldn't load the preset checklist, so some questions may repeat it (${err instanceof Error ? err.message : "unknown error"}).`,
-      );
-    }
-    const allBlocked = [...covered, ...skippedCovered];
-
-    // 2. Platforms + optional research
-    const scope = buildScopeText(data.sources);
-    if (scope.truncated)
-      warnings.push(
-        "The documents are very long, so only the first 60,000 characters were studied.",
-      );
-    const factText = (data.facts ?? []).map((f) => `${f.key} ${f.value}`).join("\n");
-    const platforms = detectPlatforms(`${scope.text}\n${factText}`);
-    const platformNames = new Set(platforms.map((p) => p.name));
-    for (const key of ["booking.platform", "ghl.integration_source"]) {
-      const v = (data.facts ?? []).find((f) => f.key === key)?.value?.trim();
-      if (v && !/^(no|none|n\/a)$/i.test(v)) platformNames.add(v);
-    }
-
-    const research: PlanQuestionsResult["research"] = { used: false };
-    if (data.research && platformNames.size > 0) {
-      try {
-        const notes = await researchWithWebSearch(
-          `Platforms: ${Array.from(platformNames).join(", ")}\nModules sold: ${modules.join(", ")}`,
-          RESEARCH_PROMPT,
-        );
-        if (notes.trim() && notes.trim() !== "{}") {
-          research.used = true;
-          research.notes = notes.trim().slice(0, 8000);
-        }
-      } catch (err) {
-        research.error = err instanceof Error ? err.message : "Research failed";
-        warnings.push("Online research didn't work this time, so built-in know-how was used.");
-      }
-    }
-
-    // 3. Plan
-    const candidates = sanitizeQuestions(data.candidates ?? []);
-    const prompt = [
-      `MODULES SOLD (with ones they require): ${modules.join(", ")}`,
-      `KNOWN FACTS:\n${
-        (data.facts ?? [])
-          .filter((f) => f.value?.trim())
-          .map(
-            (f) =>
-              `- ${f.key}: ${f.value}${f.confirmed ? " (confirmed)" : ` (unconfirmed, ${f.confidence ?? "low"} confidence)`}`,
-          )
-          .join("\n") || "(none)"
-      }`,
-      `PRESET CHECKLIST (already asked, do NOT repeat):\n${
-        covered
-          .map(
-            (c) =>
-              `- [${c.module}] ${c.title}${c.owner === "internal" ? " (agency task)" : ""}${c.fields.length ? ` | boxes: ${c.fields.join("; ")}` : ""}`,
-          )
-          .join("\n") || "(not available)"
-      }`,
-      `BLOCKER KNOW-HOW:\n${playbookForPrompt(modules, platforms)}`,
-      research.notes ? `WEB RESEARCH NOTES:\n${research.notes}` : "",
-      `DRAFT QUESTIONS FROM FIRST READ:\n${
-        candidates
-          .map((q) => `- [${q.module}] ${q.title} | boxes: ${fieldLabels(q.fields).join("; ")}`)
-          .join("\n") || "(none)"
-      }`,
-      scope.text,
-    ]
-      .filter(Boolean)
-      .join("\n\n");
-
-    // If Gemini is rate-limited or down, Groq makes the plan. Its free tier takes
-    // about 8,000 tokens a minute, so it gets a shortened version of the same input.
-    const cut = (t: string, n: number) => (t.length > n ? `${t.slice(0, n)}\n[...shortened]` : t);
-    const groqPrompt = [
-      `MODULES SOLD (with ones they require): ${modules.join(", ")}`,
-      `KNOWN FACTS:\n${cut(
-        (data.facts ?? [])
-          .filter((f) => f.value?.trim() && (f.confirmed || f.confidence === "high"))
-          .map((f) => `- ${f.key}: ${f.value.slice(0, 160)}`)
-          .join("\n") || "(none)",
-        1200,
-      )}`,
-      `PRESET CHECKLIST (already asked, do NOT repeat):\n${cut(
-        covered
-          .filter((c) => c.owner !== "internal")
-          .map((c) => `- ${c.title}`)
-          .join("\n") || "(not available)",
-        2500,
-      )}`,
-      `BLOCKER KNOW-HOW:\n${cut(playbookForPrompt(modules, platforms), 1500)}`,
-      research.notes ? `WEB RESEARCH NOTES:\n${cut(research.notes, 1500)}` : "",
-      `DRAFT QUESTIONS (kept anyway, don't repeat):\n${cut(
-        candidates.map((q) => `- ${q.title}`).join("\n") || "(none)",
-        1000,
-      )}`,
-      buildScopeText(data.sources, 7000).text,
-      "Shortened input: return at most 12 questions and keep descriptions to one sentence.",
-    ]
-      .filter(Boolean)
-      .join("\n\n");
-
-    let planned: ProposedQuestion[] | null = null;
-    let deliverables: PlanQuestionsResult["deliverables"] = [];
-    try {
-      const res = await callModel(prompt, PLANNER_PROMPT, {
-        prefer: "gemini",
-        timeoutMs: 120000,
-        feature: "question planner",
-        groqPrompt,
-      });
-      if (res.served === "groq")
-        warnings.push(
-          "Gemini was busy or rate-limited, so Groq made this plan from a shortened version of the documents. Re-plan later for the full-detail version.",
-        );
-      const parsed = parseModelJson<{
-        deliverables?: unknown;
-        questions?: unknown;
-      }>(res.text);
-      if (parsed && Array.isArray(parsed.questions)) {
-        planned = sanitizeQuestions(parsed.questions).map((q) => ({
-          ...q,
-          origin: "plan" as const,
-        }));
-        deliverables = (Array.isArray(parsed.deliverables) ? parsed.deliverables : [])
-          .filter(
-            (d): d is { name: string; module?: string } =>
-              Boolean(d) && typeof (d as { name?: unknown }).name === "string",
-          )
-          .map((d) => ({ name: d.name, module: typeof d.module === "string" ? d.module : "core" }))
-          .slice(0, 40);
-      } else {
-        warnings.push(
-          "The AI's plan couldn't be read, so the first-read questions are shown instead.",
-        );
-      }
-    } catch (err) {
-      warnings.push(
-        `Planning failed (${err instanceof Error ? err.message : "unknown error"}), so the first-read questions are shown instead.`,
-      );
-    }
-
-    // 4. Clean up
-    // The plan ADDS to the first-read drafts. A draft only goes when the code can
-    // see it's a repeat: the preset checklist asks it, or a planned question does.
-    const drafts = candidates.map((q) => ({ ...q, origin: "document" as const }));
-    const plannedList = planned ?? [];
-    const plannedClean = dedupeQuestions(
-      plannedList.filter((q) => !isCoveredByPreset(q, allBlocked)),
+  // 1. Preset checklist for this project (plus intentionally skipped items so AI won't re-ask them)
+  let covered: CoveredRequirement[] = [];
+  let skippedCovered: CoveredRequirement[] = [];
+  try {
+    const supabase = getServiceSupabase();
+    const { data: templates, error } = await supabase.from("requirement_templates").select("*");
+    if (error) throw error;
+    const tplList = (templates ?? []) as RequirementTemplate[];
+    const planned = planRequirements(
+      tplList,
+      data.modules ?? [],
+      confirmed.map((f) => ({ fact_key: f.key, value: f.value })),
     );
-    const { kept: draftsKept, setAside } = splitDrafts(drafts, plannedClean, allBlocked);
-    const pool = [...plannedList, ...drafts];
-    const questions = orderQuestions(fixGates([...plannedClean, ...draftsKept])).slice(0, 40);
+    covered = planned.included.map((r) => ({
+      title: r.title,
+      module: r.module,
+      owner: r.owner,
+      gate: r.gate,
+      fields: fieldLabels(REQUIREMENT_CONTENT[r.template_key]?.fields),
+      covers: REQUIREMENT_CONTENT[r.template_key]?.covers ?? [],
+    }));
+    const tplByKey = new Map(tplList.map((t) => [t.template_key, t]));
+    skippedCovered = planned.skipped.map((s) => {
+      const t = tplByKey.get(s.template_key);
+      return {
+        title: s.title,
+        module: t?.module ?? "core",
+        owner: "client" as const,
+        gate: t?.gate,
+        fields: fieldLabels(REQUIREMENT_CONTENT[s.template_key]?.fields),
+        covers: REQUIREMENT_CONTENT[s.template_key]?.covers ?? [],
+      };
+    });
+  } catch (err) {
+    warnings.push(
+      `Couldn't load the preset checklist, so some questions may repeat it (${err instanceof Error ? err.message : "unknown error"}).`,
+    );
+  }
+  const allBlocked = [...covered, ...skippedCovered];
 
-    return {
-      questions,
-      covered,
-      deliverables,
-      platforms: Array.from(platformNames),
-      research,
-      removedAsCovered: pool.filter((q) => isCoveredByPreset(q, allBlocked)).length,
-      setAside,
-      warnings,
-    };
-  });
+  // 2. Platforms + optional research
+  const scope = buildScopeText(data.sources);
+  if (scope.truncated)
+    warnings.push("The documents are very long, so only the first 60,000 characters were studied.");
+  const factText = (data.facts ?? []).map((f) => `${f.key} ${f.value}`).join("\n");
+  const platforms = detectPlatforms(`${scope.text}\n${factText}`);
+  const platformNames = new Set(platforms.map((p) => p.name));
+  for (const key of ["booking.platform", "ghl.integration_source"]) {
+    const v = (data.facts ?? []).find((f) => f.key === key)?.value?.trim();
+    if (v && !/^(no|none|n\/a)$/i.test(v)) platformNames.add(v);
+  }
+
+  const research: PlanQuestionsResult["research"] = { used: false };
+  if (data.research && platformNames.size > 0) {
+    try {
+      const notes = await researchWithWebSearch(
+        `Platforms: ${Array.from(platformNames).join(", ")}\nModules sold: ${modules.join(", ")}`,
+        RESEARCH_PROMPT,
+      );
+      if (notes.trim() && notes.trim() !== "{}") {
+        research.used = true;
+        research.notes = notes.trim().slice(0, 8000);
+      }
+    } catch (err) {
+      research.error = err instanceof Error ? err.message : "Research failed";
+      warnings.push("Online research didn't work this time, so built-in know-how was used.");
+    }
+  }
+
+  // 3. Plan
+  const candidates = sanitizeQuestions(data.candidates ?? []);
+  const prompt = [
+    `MODULES SOLD (with ones they require): ${modules.join(", ")}`,
+    `KNOWN FACTS:\n${
+      (data.facts ?? [])
+        .filter((f) => f.value?.trim())
+        .map(
+          (f) =>
+            `- ${f.key}: ${f.value}${f.confirmed ? " (confirmed)" : ` (unconfirmed, ${f.confidence ?? "low"} confidence)`}`,
+        )
+        .join("\n") || "(none)"
+    }`,
+    `PRESET CHECKLIST (already asked, do NOT repeat):\n${
+      covered
+        .map(
+          (c) =>
+            `- [${c.module}] ${c.title}${c.owner === "internal" ? " (agency task)" : ""}${c.fields.length ? ` | boxes: ${c.fields.join("; ")}` : ""}`,
+        )
+        .join("\n") || "(not available)"
+    }`,
+    `BLOCKER KNOW-HOW:\n${playbookForPrompt(modules, platforms)}`,
+    research.notes ? `WEB RESEARCH NOTES:\n${research.notes}` : "",
+    `DRAFT QUESTIONS FROM FIRST READ:\n${
+      candidates
+        .map((q) => `- [${q.module}] ${q.title} | boxes: ${fieldLabels(q.fields).join("; ")}`)
+        .join("\n") || "(none)"
+    }`,
+    scope.text,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+
+  // If Gemini is rate-limited or down, Groq makes the plan. Its free tier takes
+  // about 8,000 tokens a minute, so it gets a shortened version of the same input.
+  const cut = (t: string, n: number) => (t.length > n ? `${t.slice(0, n)}\n[...shortened]` : t);
+  const groqPrompt = [
+    `MODULES SOLD (with ones they require): ${modules.join(", ")}`,
+    `KNOWN FACTS:\n${cut(
+      (data.facts ?? [])
+        .filter((f) => f.value?.trim() && (f.confirmed || f.confidence === "high"))
+        .map((f) => `- ${f.key}: ${f.value.slice(0, 160)}`)
+        .join("\n") || "(none)",
+      1200,
+    )}`,
+    `PRESET CHECKLIST (already asked, do NOT repeat):\n${cut(
+      covered
+        .filter((c) => c.owner !== "internal")
+        .map((c) => `- ${c.title}`)
+        .join("\n") || "(not available)",
+      2500,
+    )}`,
+    `BLOCKER KNOW-HOW:\n${cut(playbookForPrompt(modules, platforms), 1500)}`,
+    research.notes ? `WEB RESEARCH NOTES:\n${cut(research.notes, 1500)}` : "",
+    `DRAFT QUESTIONS (kept anyway, don't repeat):\n${cut(
+      candidates.map((q) => `- ${q.title}`).join("\n") || "(none)",
+      1000,
+    )}`,
+    buildScopeText(data.sources, 7000).text,
+    "Shortened input: return at most 12 questions and keep descriptions to one sentence.",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+
+  let planned: ProposedQuestion[] | null = null;
+  let deliverables: PlanQuestionsResult["deliverables"] = [];
+  try {
+    const res = await callModel(prompt, PLANNER_PROMPT, {
+      prefer: "gemini",
+      timeoutMs: 120000,
+      feature: "question planner",
+      groqPrompt,
+    });
+    if (res.served === "groq")
+      warnings.push(
+        "Gemini was busy or rate-limited, so Groq made this plan from a shortened version of the documents. Re-plan later for the full-detail version.",
+      );
+    const parsed = parseModelJson<{
+      deliverables?: unknown;
+      questions?: unknown;
+    }>(res.text);
+    if (parsed && Array.isArray(parsed.questions)) {
+      planned = sanitizeQuestions(parsed.questions).map((q) => ({
+        ...q,
+        origin: "plan" as const,
+      }));
+      deliverables = (Array.isArray(parsed.deliverables) ? parsed.deliverables : [])
+        .filter(
+          (d): d is { name: string; module?: string } =>
+            Boolean(d) && typeof (d as { name?: unknown }).name === "string",
+        )
+        .map((d) => ({ name: d.name, module: typeof d.module === "string" ? d.module : "core" }))
+        .slice(0, 40);
+    } else {
+      warnings.push(
+        "The AI's plan couldn't be read, so the first-read questions are shown instead.",
+      );
+    }
+  } catch (err) {
+    warnings.push(
+      `Planning failed (${err instanceof Error ? err.message : "unknown error"}), so the first-read questions are shown instead.`,
+    );
+  }
+
+  // 4. Clean up
+  // The plan ADDS to the first-read drafts. A draft only goes when the code can
+  // see it's a repeat: the preset checklist asks it, or a planned question does.
+  const drafts = candidates.map((q) => ({ ...q, origin: "document" as const }));
+  const plannedList = planned ?? [];
+  const plannedClean = dedupeQuestions(
+    plannedList.filter((q) => !isCoveredByPreset(q, allBlocked)),
+  );
+  const { kept: draftsKept, setAside } = splitDrafts(drafts, plannedClean, allBlocked);
+  const pool = [...plannedList, ...drafts];
+  const questions = orderQuestions(fixGates([...plannedClean, ...draftsKept])).slice(0, 40);
+
+  return {
+    questions,
+    covered,
+    deliverables,
+    platforms: Array.from(platformNames),
+    research,
+    removedAsCovered: pool.filter((q) => isCoveredByPreset(q, allBlocked)).length,
+    setAside,
+    warnings,
+  };
+}
