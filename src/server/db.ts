@@ -7,16 +7,70 @@ export function getEnv(): Record<string, string | undefined> {
   );
 }
 
+/**
+ * The platform reserves SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY for its own
+ * managed backend and injects placeholder values under those names, so this
+ * project's own Supabase project is configured under DABR_* instead.
+ */
 export function getServiceSupabase(): SupabaseClient {
   const env = getEnv();
-  const url = env.SUPABASE_URL || env.VITE_SUPABASE_URL;
-  const key = env.SUPABASE_SERVICE_ROLE_KEY;
+  const url = env.DABR_SUPABASE_URL || env.SUPABASE_URL || env.VITE_SUPABASE_URL;
+  const key = env.DABR_SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) {
     throw new Error(
-      "Supabase server credentials are not configured (SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)",
+      "Supabase server credentials are not configured (DABR_SUPABASE_URL, DABR_SUPABASE_SERVICE_ROLE_KEY)",
     );
   }
-  return createClient(url, key, { auth: { persistSession: false } });
+  const baseUrl = normalizeSupabaseUrl(url);
+  const serviceKey = key.trim();
+  // Only reject values that cannot be a key at all (placeholder text, empty).
+  if (/[<>]/.test(serviceKey) || serviceKey.length < 20 || /\s/.test(serviceKey)) {
+    throw new Error(
+      "DABR_SUPABASE_SERVICE_ROLE_KEY does not look like a key. Copy the service_role key from Supabase → Project Settings → API.",
+    );
+  }
+  return createClient(baseUrl, serviceKey, { auth: { persistSession: false } });
+}
+
+/**
+ * supabase-js appends "rest/v1" to the base URL, so a value copied from the
+ * dashboard's REST endpoint (…/rest/v1) or one with a trailing slash produces a
+ * doubled path and PostgREST answers PGRST125 "Invalid path specified".
+ */
+function normalizeSupabaseUrl(raw: string): string {
+  // Tolerate a value pasted with quotes, whitespace or without a scheme.
+  let url = raw
+    .trim()
+    .replace(/^["'`]|["'`]$/g, "")
+    .trim();
+
+  if (/[<>]/.test(url)) {
+    throw new Error(
+      "DABR_SUPABASE_URL still contains placeholder text. Paste your real Project URL from Supabase → Project Settings → API.",
+    );
+  }
+  if (/^postgres(ql)?:\/\//i.test(url)) {
+    throw new Error(
+      "DABR_SUPABASE_URL holds a Postgres connection string. Use the project API URL instead: https://<project-ref>.supabase.co",
+    );
+  }
+  if (!/^https?:\/\//i.test(url)) url = `https://${url}`;
+
+  url = url
+    .replace(/\/+$/, "")
+    .replace(/\/rest\/v1$/i, "")
+    .replace(/\/+$/, "");
+
+  try {
+    const parsed = new URL(url);
+    if (!parsed.hostname.includes(".")) throw new Error("hostname has no dot");
+  } catch {
+    // Report only the shape of the value, never the value itself.
+    throw new Error(
+      `DABR_SUPABASE_URL is not a valid URL (length ${raw.trim().length}, has scheme: ${/^https?:\/\//i.test(raw.trim())}). Expected https://<project-ref>.supabase.co`,
+    );
+  }
+  return url;
 }
 
 /** Postgres/PostgREST error codes for "column/table does not exist". */
