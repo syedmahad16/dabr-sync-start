@@ -126,7 +126,7 @@ function skipReason(
     return 'Covered by "Delegated access to booking platform"';
   // The A2P business-details step already asks for the brand and legal names.
   if (tpl.template_key === "a2p.dba_confirmed" && includedKeys.has("a2p.registration_data"))
-    return 'Covered by the A2P business details step (it asks both names)';
+    return "Covered by the A2P business details step (it asks both names)";
   // Booking work only applies when booking or an AI that books was sold.
   if (
     tpl.module === "booking" &&
