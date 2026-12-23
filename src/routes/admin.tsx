@@ -2014,6 +2014,28 @@ function QuestionsStep(props: {
                               </Chip>
                             ))}
                           </div>
+                        </button>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          aria-label="Edit"
+                          onClick={() => setExpanded(open ? null : q.id)}
+                        >
+                          <ChevronDown
+                            className={cn("transition-transform", open && "rotate-180")}
+                          />
+                        </Button>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          aria-label="Remove question"
+                          onClick={() =>
+                            setQuestions((prev) => prev.filter((x) => x.id !== q.id))
+                          }
+                        >
+                          <Trash2 className="text-muted-foreground" />
+                        </Button>
+                      </div>
 
                           {open && (
                             <div className="space-y-4 border-t bg-muted/30 p-4 animate-fade-in">
