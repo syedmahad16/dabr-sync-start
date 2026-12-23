@@ -2103,8 +2103,6 @@ function QuestionsStep(props: {
                               </div>
                             </div>
                           )}
-                        </div>
-                      )}
                     </div>
                   );
                 })}
