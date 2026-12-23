@@ -509,9 +509,7 @@ function NewOnboardingPage() {
           const item = q.origin === "document" ? q : withUniqueId(q);
           return { ...item, included: isAutoSelected(item) };
         });
-      const fromPlan = dedupeQuestions(
-        rawFromPlan.filter((q) => !coveringPreset(q, allBlocked)),
-      );
+      const fromPlan = dedupeQuestions(rawFromPlan.filter((q) => !coveringPreset(q, allBlocked)));
       const added = fromPlan.filter((q) => q.origin === "plan").length;
       setQuestions((prev) => dedupeQuestions([...fromPlan, ...prev.filter(isMine)]));
       // A draft you edited is still in the list (same id, maybe a new title).
@@ -2029,80 +2027,78 @@ function QuestionsStep(props: {
                           size="icon"
                           variant="ghost"
                           aria-label="Remove question"
-                          onClick={() =>
-                            setQuestions((prev) => prev.filter((x) => x.id !== q.id))
-                          }
+                          onClick={() => setQuestions((prev) => prev.filter((x) => x.id !== q.id))}
                         >
                           <Trash2 className="text-muted-foreground" />
                         </Button>
                       </div>
 
-                          {open && (
-                            <div className="space-y-4 border-t bg-muted/30 p-4 animate-fade-in">
-                              {q.sourceQuote && (
-                                <blockquote className="border-l-2 border-primary/40 pl-3 text-xs italic text-muted-foreground">
-                                  From the scope: &ldquo;{q.sourceQuote}&rdquo;
-                                </blockquote>
-                              )}
-                              <div className="grid gap-1.5">
-                                <Label>Question</Label>
-                                <Input
-                                  value={q.title}
-                                  onChange={(e) => update(q.id, { title: e.target.value })}
-                                />
-                              </div>
-                              <div className="grid gap-1.5">
-                                <Label>Why we need it (shown to the client)</Label>
-                                <Textarea
-                                  rows={2}
-                                  value={q.description}
-                                  onChange={(e) => update(q.id, { description: e.target.value })}
-                                />
-                              </div>
-                              <div className="grid gap-3 sm:grid-cols-2">
-                                <div className="grid gap-1.5">
-                                  <Label>Module</Label>
-                                  <select
-                                    value={q.module}
-                                    onChange={(e) => update(q.id, { module: e.target.value })}
-                                    className="h-9 rounded-md border bg-card px-2 text-sm"
-                                  >
-                                    {MODULES.map((m) => (
-                                      <option key={m} value={m}>
-                                        {MODULE_LABELS[m]}
-                                      </option>
-                                    ))}
-                                  </select>
-                                </div>
-                                <div className="grid gap-1.5">
-                                  <Label>Stage</Label>
-                                  <select
-                                    value={q.gate}
-                                    onChange={(e) =>
-                                      update(q.id, {
-                                        gate: e.target.value as ProposedQuestion["gate"],
-                                      })
-                                    }
-                                    className="h-9 rounded-md border bg-card px-2 text-sm"
-                                  >
-                                    {GATE_ORDER.map((g) => (
-                                      <option key={g} value={g}>
-                                        {GATE_LABELS[g]}
-                                      </option>
-                                    ))}
-                                  </select>
-                                </div>
-                              </div>
-                              <div className="space-y-2">
-                                <Label>Answer fields</Label>
-                                <FieldsEditor
-                                  fields={q.fields}
-                                  onChange={(fields) => update(q.id, { fields })}
-                                  allowGroup
-                                />
-                              </div>
-                            </div>
+                      {open && (
+                        <div className="space-y-4 border-t bg-muted/30 p-4 animate-fade-in">
+                          {q.sourceQuote && (
+                            <blockquote className="border-l-2 border-primary/40 pl-3 text-xs italic text-muted-foreground">
+                              From the scope: &ldquo;{q.sourceQuote}&rdquo;
+                            </blockquote>
                           )}
+                          <div className="grid gap-1.5">
+                            <Label>Question</Label>
+                            <Input
+                              value={q.title}
+                              onChange={(e) => update(q.id, { title: e.target.value })}
+                            />
+                          </div>
+                          <div className="grid gap-1.5">
+                            <Label>Why we need it (shown to the client)</Label>
+                            <Textarea
+                              rows={2}
+                              value={q.description}
+                              onChange={(e) => update(q.id, { description: e.target.value })}
+                            />
+                          </div>
+                          <div className="grid gap-3 sm:grid-cols-2">
+                            <div className="grid gap-1.5">
+                              <Label>Module</Label>
+                              <select
+                                value={q.module}
+                                onChange={(e) => update(q.id, { module: e.target.value })}
+                                className="h-9 rounded-md border bg-card px-2 text-sm"
+                              >
+                                {MODULES.map((m) => (
+                                  <option key={m} value={m}>
+                                    {MODULE_LABELS[m]}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                            <div className="grid gap-1.5">
+                              <Label>Stage</Label>
+                              <select
+                                value={q.gate}
+                                onChange={(e) =>
+                                  update(q.id, {
+                                    gate: e.target.value as ProposedQuestion["gate"],
+                                  })
+                                }
+                                className="h-9 rounded-md border bg-card px-2 text-sm"
+                              >
+                                {GATE_ORDER.map((g) => (
+                                  <option key={g} value={g}>
+                                    {GATE_LABELS[g]}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          </div>
+                          <div className="space-y-2">
+                            <Label>Answer fields</Label>
+                            <FieldsEditor
+                              fields={q.fields}
+                              onChange={(fields) => update(q.id, { fields })}
+                              allowGroup
+                            />
+                          </div>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -2156,7 +2152,9 @@ function QuestionsStep(props: {
                           <div className="space-y-2.5 border-t bg-card/70 px-3 py-3 text-xs">
                             {content.why && (
                               <div>
-                                <span className="font-semibold text-foreground/80">Why we ask: </span>
+                                <span className="font-semibold text-foreground/80">
+                                  Why we ask:{" "}
+                                </span>
                                 <span className="text-muted-foreground">{content.why}</span>
                               </div>
                             )}
@@ -2216,7 +2214,8 @@ function QuestionsStep(props: {
           {props.setAside.length > 0 && (
             <details className="rounded-xl border bg-card p-4 text-sm">
               <summary className="cursor-pointer font-medium text-muted-foreground">
-                Show {props.setAside.length} skipped duplicate{props.setAside.length === 1 ? "" : "s"} (already covered)
+                Show {props.setAside.length} skipped duplicate
+                {props.setAside.length === 1 ? "" : "s"} (already covered)
               </summary>
               <div className="mt-3 space-y-2">
                 {props.setAside.map((a, i) => (

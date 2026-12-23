@@ -371,7 +371,8 @@ export function RequirementCard({
                     "bg-success text-white hover:bg-success/90",
                 )}
               >
-                {busy === "verify" ? <Loader2 className="animate-spin" /> : <CheckCircle2 />} Mark reviewed
+                {busy === "verify" ? <Loader2 className="animate-spin" /> : <CheckCircle2 />} Mark
+                reviewed
               </Button>
             </>
           )}
