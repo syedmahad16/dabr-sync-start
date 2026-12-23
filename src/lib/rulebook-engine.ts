@@ -118,6 +118,9 @@ function skipReason(
     const v = factsMap.get(decisionFact);
     if (isYes(v) || isNo(v)) return `Already decided in the scope (${decisionFact} = ${v})`;
   }
+  // Calendar setup only asked if calendars are in scope.
+  if (tpl.template_key === "ghl.calendars_needed" && isNo(factsMap.get("ghl.calendars_in_scope")))
+    return "Not setting up calendars for this client";
   // Booking platform already settled in scope (e.g. "none", "GHL", or a named tool).
   if (tpl.template_key === "booking.platform_identified") {
     const bp = (factsMap.get("booking.platform") ?? "").trim();

@@ -295,6 +295,7 @@ function ProjectPage() {
                           checks={view.checks.get(r.id) ?? []}
                           facts={view.factMap}
                           onChanged={() => query.refetch()}
+                          defaultOpen={Boolean(view.evidence.get(r.id))}
                           hideGate
                         />
                       ))}

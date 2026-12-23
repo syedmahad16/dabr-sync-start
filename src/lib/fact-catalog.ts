@@ -35,6 +35,14 @@ export const RULEBOOK_SWITCHES: FactDefinition[] = [
       "Yes: the client is asked for access to their current website. No: skipped (we build a fresh site).",
   },
   {
+    key: "ghl.calendars_in_scope",
+    label: "Setting up calendars for this client",
+    module: "ghl_buildout",
+    kind: "yes_no",
+    effect:
+      "Yes: the client is asked which calendars are needed. No: calendar setup questions are skipped.",
+  },
+  {
     key: "ghl.review_funnel",
     label: "Review funnel in scope",
     module: "ghl_buildout",

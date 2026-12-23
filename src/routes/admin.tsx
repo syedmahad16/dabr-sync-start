@@ -59,6 +59,7 @@ import {
 } from "@/lib/domain";
 import { resolveActiveModules } from "@/lib/rulebook-engine";
 import { coveringPreset, dedupeQuestions, type CoveredRequirement } from "@/lib/question-dedupe";
+import { getRequirementContent } from "@/lib/requirement-content";
 import { copyPortalLink } from "@/lib/portal-link";
 import {
   adminQuestionChatFn,
@@ -496,19 +497,23 @@ function NewOnboardingPage() {
       // Drafts deleted while the plan was running don't come back either.
       const latestIds = new Set(questionsRef.current.map((q) => q.id));
       const deletedIds = new Set([...startIds].filter((id) => !latestIds.has(id)));
+      const allBlocked = [...res.covered, ...(res.skipped ?? [])];
       const isAutoSelected = (q: ProposedQuestion) => {
         if (q.origin === "manual" || q.origin === "assistant" || q.edited) return true;
         if (q.priority === "must") return true;
         return false;
       };
-      const fromPlan = res.questions
+      const rawFromPlan = res.questions
         .filter((q) => !keptIds.has(q.id) && !deletedIds.has(q.id))
         .map((q) => {
           const item = q.origin === "document" ? q : withUniqueId(q);
           return { ...item, included: isAutoSelected(item) };
         });
+      const fromPlan = dedupeQuestions(
+        rawFromPlan.filter((q) => !coveringPreset(q, allBlocked)),
+      );
       const added = fromPlan.filter((q) => q.origin === "plan").length;
-      setQuestions((prev) => [...fromPlan, ...prev.filter(isMine)]);
+      setQuestions((prev) => dedupeQuestions([...fromPlan, ...prev.filter(isMine)]));
       // A draft you edited is still in the list (same id, maybe a new title).
       const aside = res.setAside.filter(
         (a) =>
@@ -1776,21 +1781,53 @@ function QuestionsStep(props: {
 }) {
   const { questions, setQuestions } = props;
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [expandedRulebook, setExpandedRulebook] = useState<string | null>(null);
   // Questions the checklist (or an earlier question) already asks: they're left
   // out when the onboarding is generated, so show that now.
   const repeats = useMemo(() => {
     const out = new Map<string, string>();
     const covered = props.plan?.covered ?? [];
+    const skipped = props.plan?.skipped ?? [];
     const unique = new Set(dedupeQuestions(questions).map((q) => q.id));
     for (const q of questions) {
-      const c = covered.length ? coveringPreset(q, covered) : undefined;
-      if (c) out.set(q.id, `The checklist already asks this (“${c.title}”)`);
-      else if (!unique.has(q.id)) out.set(q.id, "Repeats another question below");
+      const allBlocked = [...covered, ...skipped];
+      const c = allBlocked.length ? coveringPreset(q, allBlocked) : undefined;
+      if (c) out.set(q.id, `Duplicate of rulebook (“${c.title}”) — will not be sent`);
+      else if (!unique.has(q.id)) out.set(q.id, "Duplicate of another question in your list");
     }
     return out;
   }, [questions, props.plan]);
 
+  function findDuplicateReason(candidate: ProposedQuestion): string | null {
+    const covered = [...(props.plan?.covered ?? []), ...(props.plan?.skipped ?? [])];
+    const c = covered.length ? coveringPreset(candidate, covered) : undefined;
+    if (c) return `Duplicate: already covered by rulebook (“${c.title}”)`;
+    const probe = { ...candidate, id: "__dup_probe__" };
+    const kept = dedupeQuestions([...questions, probe]);
+    if (!kept.some((k) => k.id === "__dup_probe__")) {
+      return "Duplicate: repeats an existing question in your list";
+    }
+    return null;
+  }
+
   function update(id: string, p: Partial<ProposedQuestion>) {
+    // Block editing a question into a duplicate of the rulebook or another question.
+    if (p.title !== undefined || p.module !== undefined) {
+      const current = questions.find((q) => q.id === id);
+      if (current) {
+        const candidate = { ...current, ...p };
+        const others = questions.filter((q) => q.id !== id);
+        const covered = [...(props.plan?.covered ?? []), ...(props.plan?.skipped ?? [])];
+        const c = covered.length ? coveringPreset(candidate, covered) : undefined;
+        const probe = { ...candidate, id: "__edit_probe__" };
+        const kept = dedupeQuestions([...others, probe]);
+        if (c) {
+          toast.warning(`Already covered by rulebook (“${c.title}”) — duplicates are not allowed.`);
+        } else if (!kept.some((k) => k.id === "__edit_probe__")) {
+          toast.warning("This repeats another question in your list — duplicates are not allowed.");
+        }
+      }
+    }
     // An AI question you change is yours now: a re-plan keeps it.
     setQuestions((prev) =>
       prev.map((q) =>
@@ -1803,18 +1840,6 @@ function QuestionsStep(props: {
           : q,
       ),
     );
-  }
-
-  function findDuplicateReason(candidate: ProposedQuestion): string | null {
-    const covered = props.plan?.covered ?? [];
-    const c = covered.length ? coveringPreset(candidate, covered) : undefined;
-    if (c) return `Duplicate: already covered by rulebook (“${c.title}”)`;
-    const probe = { ...candidate, id: "__dup_probe__" };
-    const kept = dedupeQuestions([...questions, probe]);
-    if (!kept.some((k) => k.id === "__dup_probe__")) {
-      return "Duplicate: repeats an existing question in your list";
-    }
-    return null;
   }
 
   function restore(i: number) {
@@ -1870,11 +1895,11 @@ function QuestionsStep(props: {
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0 space-y-6">
           <Panel
-            title={`Client questions · ${questions.filter((q) => q.included !== false).length} of ${questions.length} selected`}
+            title={`Additional questions (pick & choose) · ${questions.filter((q) => q.included !== false).length} of ${questions.length} selected`}
             description={
               isDraft
-                ? "First draft from reading the documents. The question plan is running: it keeps these and adds anything they miss. Only exact repeats (of the checklist or of a planned question) move to “Set aside”, where you can restore them."
-                : "Required onboarding questions are auto-selected. Pick and choose any additional questions from the AI plan or earlier document drafts."
+                ? "Preparing your project-specific questions from the scope and documents..."
+                : "One unified list of project-specific questions. Required items are auto-selected; check or uncheck any others, or click a question to see and edit its boxes."
             }
             actions={
               <div className="flex flex-wrap items-center gap-1.5">
@@ -1918,118 +1943,76 @@ function QuestionsStep(props: {
           >
             {questions.length === 0 ? (
               <p className="px-2 py-8 text-center text-sm text-muted-foreground">
-                No extra questions. The rulebook checklist still applies. Add one, or ask the
+                No extra questions. The rulebook checklist below still applies. Add one, or ask the
                 assistant.
               </p>
             ) : (
-              <div className="space-y-4">
-                {(props.plan
-                  ? [
-                      {
-                        heading: "From AI & web research plan",
-                        items: questions.filter((q) => q.origin === "plan"),
-                      },
-                      {
-                        heading: "Earlier document & custom questions",
-                        items: questions.filter((q) => q.origin !== "plan"),
-                      },
-                    ].filter((g) => g.items.length > 0)
-                  : [{ heading: null, items: questions }]
-                ).map((group) => (
-                  <div key={group.heading ?? "all"} className="space-y-2">
-                    {group.heading && (
-                      <div className="px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                        {group.heading} · {group.items.filter((q) => q.included !== false).length}/
-                        {group.items.length}
-                      </div>
-                    )}
-                    {group.items.map((q) => {
-                      const open = expanded === q.id;
-                      const isIncluded = q.included !== false;
-                      return (
-                        <div
-                          key={q.id}
-                          className={cn(
-                            "rounded-lg border transition-opacity",
-                            open && "border-primary/40 shadow-card",
-                            !isIncluded && "opacity-60",
-                          )}
+              <div className="space-y-2">
+                {questions.map((q) => {
+                  const open = expanded === q.id;
+                  const isIncluded = q.included !== false;
+                  return (
+                    <div
+                      key={q.id}
+                      className={cn(
+                        "rounded-lg border transition-opacity",
+                        open && "border-primary/40 shadow-card",
+                        !isIncluded && "opacity-60",
+                      )}
+                    >
+                      <div className="flex items-start gap-2.5 p-3">
+                        <Checkbox
+                          checked={isIncluded}
+                          onCheckedChange={(checked) =>
+                            update(q.id, { included: Boolean(checked) })
+                          }
+                          aria-label={`Include ${q.title}`}
+                          className="mt-0.5"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setExpanded(open ? null : q.id)}
+                          className="min-w-0 flex-1 text-left"
                         >
-                          <div className="flex items-start gap-2.5 p-3">
-                            <Checkbox
-                              checked={isIncluded}
-                              onCheckedChange={(checked) =>
-                                update(q.id, { included: Boolean(checked) })
-                              }
-                              aria-label={`Include ${q.title}`}
-                              className="mt-0.5"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => setExpanded(open ? null : q.id)}
-                              className="min-w-0 flex-1 text-left"
-                            >
-                              <div className="text-sm font-medium">{q.title}</div>
-                              {q.prevents && (
-                                <div className="mt-1 text-xs text-muted-foreground">
-                                  <span className="font-medium text-foreground/70">Prevents: </span>
-                                  {q.prevents}
-                                </div>
-                              )}
-                              <div className="mt-1.5 flex flex-wrap gap-1">
-                                {q.priority && q.origin === "plan" && (
-                                  <Chip tone={q.priority === "must" ? "warning" : undefined}>
-                                    {q.priority === "must" ? "Must ask" : "Good to ask"}
-                                  </Chip>
-                                )}
-                                {(q.origin === "manual" || q.origin === "assistant") && (
-                                  <Chip>
-                                    {q.origin === "manual" ? "Added by you" : "From assistant"}
-                                  </Chip>
-                                )}
-                                {q.origin === "document" && !q.edited && (
-                                  <Chip>From the documents</Chip>
-                                )}
-                                {q.origin === "plan" && <Chip tone="brand">Added by the plan</Chip>}
-                                {repeats.has(q.id) && (
-                                  <span
-                                    title={`${repeats.get(q.id)}. It will be left out when you generate.`}
-                                  >
-                                    <Chip tone="warning">Repeat: left out on generate</Chip>
-                                  </span>
-                                )}
-                                {q.edited && q.origin !== "manual" && q.origin !== "assistant" && (
-                                  <Chip>Edited by you</Chip>
-                                )}
-                                <Chip tone="brand">{MODULE_LABELS[q.module] ?? q.module}</Chip>
-                                <Chip>{GATE_LABELS[q.gate as GateKey] ?? q.gate}</Chip>
-                                {q.fields.map((f) => (
-                                  <Chip key={f.key} tone="info">
-                                    {f.label}
-                                  </Chip>
-                                ))}
-                              </div>
-                            </button>
-                            <Button
-                              size="icon"
-                              variant="ghost"
-                              aria-label="Edit"
-                              onClick={() => setExpanded(open ? null : q.id)}
-                            >
-                              <ChevronDown
-                                className={cn("transition-transform", open && "rotate-180")}
-                              />
-                            </Button>
-                            <Button
-                              size="icon"
-                              variant="ghost"
-                              aria-label="Remove question"
-                              onClick={() =>
-                                setQuestions((prev) => prev.filter((x) => x.id !== q.id))
-                              }
-                            >
-                              <Trash2 className="text-muted-foreground" />
-                            </Button>
+                          <div className="text-sm font-medium">{q.title}</div>
+                          {q.prevents && (
+                            <div className="mt-1 text-xs text-muted-foreground">
+                              <span className="font-medium text-foreground/70">Prevents: </span>
+                              {q.prevents}
+                            </div>
+                          )}
+                          <div className="mt-1.5 flex flex-wrap gap-1">
+                            {q.priority && q.origin === "plan" && (
+                              <Chip tone={q.priority === "must" ? "warning" : undefined}>
+                                {q.priority === "must" ? "Must ask" : "Good to ask"}
+                              </Chip>
+                            )}
+                            {(q.origin === "manual" || q.origin === "assistant") && (
+                              <Chip>
+                                {q.origin === "manual" ? "Added by you" : "From assistant"}
+                              </Chip>
+                            )}
+                            {q.origin === "document" && !q.edited && (
+                              <Chip>From the documents</Chip>
+                            )}
+                            {q.origin === "plan" && <Chip tone="brand">Added by the plan</Chip>}
+                            {repeats.has(q.id) && (
+                              <span
+                                title={`${repeats.get(q.id)}. It will be left out when you generate.`}
+                              >
+                                <Chip tone="warning">Repeat: left out on generate</Chip>
+                              </span>
+                            )}
+                            {q.edited && q.origin !== "manual" && q.origin !== "assistant" && (
+                              <Chip>Edited by you</Chip>
+                            )}
+                            <Chip tone="brand">{MODULE_LABELS[q.module] ?? q.module}</Chip>
+                            <Chip>{GATE_LABELS[q.gate as GateKey] ?? q.gate}</Chip>
+                            {q.fields.map((f) => (
+                              <Chip key={f.key} tone="info">
+                                {f.label}
+                              </Chip>
+                            ))}
                           </div>
 
                           {open && (
@@ -2099,10 +2082,10 @@ function QuestionsStep(props: {
                             </div>
                           )}
                         </div>
-                      );
-                    })}
-                  </div>
-                ))}
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </Panel>
@@ -2112,37 +2095,110 @@ function QuestionsStep(props: {
             if (clientPresets.length === 0) return null;
             return (
               <Panel
-                title={`Rulebook checklist questions (auto-included) · ${clientPresets.length}`}
-                description="Every built-in rulebook question that will be asked of the client, so you can see the complete list in one place."
+                title={`Rulebook questions (auto-included) · ${clientPresets.length}`}
+                description="Built-in onboarding questions automatically sent to the client. Click any question to see exactly what is asked."
                 bodyClassName="p-3"
               >
                 <div className="space-y-2">
-                  {clientPresets.map((c, idx) => (
-                    <div key={`${c.title}-${idx}`} className="rounded-lg border bg-muted/20 p-3">
-                      <div className="text-sm font-medium">{c.title}</div>
-                      <div className="mt-1.5 flex flex-wrap gap-1">
-                        <Chip tone="brand">{MODULE_LABELS[c.module] ?? c.module}</Chip>
-                        {c.gate && <Chip>{GATE_LABELS[c.gate as GateKey] ?? c.gate}</Chip>}
-                        {c.fields.map((f) => (
-                          <Chip key={f} tone="info">
-                            {f}
-                          </Chip>
-                        ))}
+                  {clientPresets.map((c, idx) => {
+                    const key = c.template_key ?? `${c.title}-${idx}`;
+                    const open = expandedRulebook === key;
+                    const content = c.template_key
+                      ? getRequirementContent(c.template_key)
+                      : undefined;
+                    return (
+                      <div key={key} className="rounded-lg border bg-muted/20">
+                        <button
+                          type="button"
+                          onClick={() => setExpandedRulebook(open ? null : key)}
+                          className="flex w-full items-start justify-between gap-2 p-3 text-left"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="text-sm font-medium">{c.title}</div>
+                            <div className="mt-1.5 flex flex-wrap gap-1">
+                              <Chip tone="brand">{MODULE_LABELS[c.module] ?? c.module}</Chip>
+                              {c.gate && <Chip>{GATE_LABELS[c.gate as GateKey] ?? c.gate}</Chip>}
+                              {c.fields.map((f) => (
+                                <Chip key={f} tone="info">
+                                  {f}
+                                </Chip>
+                              ))}
+                            </div>
+                          </div>
+                          <ChevronDown
+                            className={cn(
+                              "mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition-transform",
+                              open && "rotate-180",
+                            )}
+                          />
+                        </button>
+                        {open && content && (
+                          <div className="space-y-2.5 border-t bg-card/70 px-3 py-3 text-xs">
+                            {content.why && (
+                              <div>
+                                <span className="font-semibold text-foreground/80">Why we ask: </span>
+                                <span className="text-muted-foreground">{content.why}</span>
+                              </div>
+                            )}
+                            {content.fields && content.fields.length > 0 && (
+                              <div>
+                                <div className="mb-1 font-semibold text-foreground/80">
+                                  What the client fills in:
+                                </div>
+                                <ul className="space-y-1 pl-3">
+                                  {content.fields.map((f) => (
+                                    <li key={f.key} className="list-disc text-muted-foreground">
+                                      <span className="font-medium text-foreground">{f.label}</span>
+                                      {f.hint ? ` — ${f.hint}` : ""}
+                                      {f.options?.length ? ` (${f.options.join(" / ")})` : ""}
+                                      {f.subfields?.length
+                                        ? ` [Repeatable: ${f.subfields.map((s) => s.label).join(", ")}]`
+                                        : ""}
+                                    </li>
+                                  ))}
+                                </ul>
+                              </div>
+                            )}
+                            {content.steps && content.steps.length > 0 && (
+                              <div>
+                                <div className="mb-1 font-semibold text-foreground/80">
+                                  Instructions shown to client:
+                                </div>
+                                <ol className="space-y-0.5 pl-4">
+                                  {content.steps.map((s, si) => (
+                                    <li key={si} className="list-decimal text-muted-foreground">
+                                      {s}
+                                    </li>
+                                  ))}
+                                </ol>
+                              </div>
+                            )}
+                            {content.review && (
+                              <div>
+                                <div className="mb-1 font-semibold text-foreground/80">
+                                  Approval text:
+                                </div>
+                                <p className="whitespace-pre-wrap text-muted-foreground">
+                                  {content.review}
+                                </p>
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </Panel>
             );
           })()}
 
           {props.setAside.length > 0 && (
-            <Panel
-              title={`Set aside from the first draft · ${props.setAside.length}`}
-              description="Repeats: the checklist or a planned question already asks these. Restore any you still want to ask separately."
-              bodyClassName="p-3"
-            >
-              <div className="space-y-2">
+            <details className="rounded-xl border bg-card p-4 text-sm">
+              <summary className="cursor-pointer font-medium text-muted-foreground">
+                Show {props.setAside.length} skipped duplicate{props.setAside.length === 1 ? "" : "s"} (already covered)
+              </summary>
+              <div className="mt-3 space-y-2">
                 {props.setAside.map((a, i) => (
                   <div
                     key={i}
@@ -2151,13 +2207,6 @@ function QuestionsStep(props: {
                     <div className="min-w-0 flex-1">
                       <div className="text-sm font-medium">{a.question.title}</div>
                       <div className="mt-0.5 text-xs text-muted-foreground">{a.reason}</div>
-                      {a.question.fields.length > 0 && (
-                        <div className="mt-1.5 flex flex-wrap gap-1">
-                          {a.question.fields.map((f) => (
-                            <Chip key={f.key}>{f.label}</Chip>
-                          ))}
-                        </div>
-                      )}
                     </div>
                     <Button size="sm" variant="outline" onClick={() => restore(i)}>
                       <Plus /> Restore
@@ -2165,7 +2214,7 @@ function QuestionsStep(props: {
                   </div>
                 ))}
               </div>
-            </Panel>
+            </details>
           )}
         </div>
 

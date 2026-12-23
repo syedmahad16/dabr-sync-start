@@ -8,9 +8,7 @@ import {
   LifeBuoy,
   Loader2,
   RotateCcw,
-  ShieldOff,
   Undo2,
-  XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -90,7 +88,7 @@ export function EvidenceView({
         </div>
         <p className="whitespace-pre-wrap font-medium text-foreground">{value}</p>
         <p className="mt-1.5 text-muted-foreground">
-          Reply to them, then send this back (with the way forward) or waive it.
+          Reply to them, then mark this reviewed once resolved.
         </p>
       </div>
     );
@@ -248,7 +246,7 @@ export function RequirementCard({
   hideGate?: boolean;
 }) {
   const [open, setOpen] = useState(defaultOpen);
-  const [dialog, setDialog] = useState<"reject" | "waive" | "brief" | null>(null);
+  const [dialog, setDialog] = useState<"brief" | null>(null);
   // Rulebook approvals of built work need something for the client to look at.
   const needsBrief =
     req.type === "approval" &&
@@ -373,23 +371,7 @@ export function RequirementCard({
                     "bg-success text-white hover:bg-success/90",
                 )}
               >
-                {busy === "verify" ? <Loader2 className="animate-spin" /> : <CheckCircle2 />} Verify
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setDialog("reject")}
-                disabled={Boolean(busy)}
-              >
-                <XCircle className="text-danger" /> Send back
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => setDialog("waive")}
-                disabled={Boolean(busy)}
-              >
-                <ShieldOff /> Waive
+                {busy === "verify" ? <Loader2 className="animate-spin" /> : <CheckCircle2 />} Mark reviewed
               </Button>
             </>
           )}
@@ -441,18 +423,6 @@ export function RequirementCard({
               toast.error(err instanceof Error ? err.message : "Couldn't save");
               throw err;
             }
-          }}
-        />
-      )}
-
-      {(dialog === "reject" || dialog === "waive") && (
-        <ReasonDialog
-          open
-          onOpenChange={(o) => !o && setDialog(null)}
-          mode={dialog}
-          requirementTitle={req.title}
-          onConfirm={async (reason) => {
-            if (!(await act(dialog, reason))) throw new Error("failed");
           }}
         />
       )}

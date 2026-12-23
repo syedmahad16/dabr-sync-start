@@ -54,6 +54,7 @@ export type { CoveredRequirement };
 export interface PlanQuestionsResult {
   questions: ProposedQuestion[];
   covered: CoveredRequirement[];
+  skipped: CoveredRequirement[];
   deliverables: Array<{ name: string; module: string }>;
   platforms: string[];
   research: { used: boolean; notes?: string; error?: string };
@@ -243,6 +244,7 @@ export async function planQuestionsFn(input: {
       confirmed.map((f) => ({ fact_key: f.key, value: f.value })),
     );
     covered = planned.included.map((r) => ({
+      template_key: r.template_key,
       title: r.title,
       module: r.module,
       owner: r.owner,
@@ -417,6 +419,7 @@ export async function planQuestionsFn(input: {
   return {
     questions,
     covered,
+    skipped: skippedCovered,
     deliverables,
     platforms: Array.from(platformNames),
     research,
