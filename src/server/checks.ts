@@ -1,6 +1,11 @@
 import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { getServiceSupabase, logEvent, recomputeProjectGates } from "@/server/db";
+import {
+  assertNotArchived,
+  getServiceSupabase,
+  logEvent,
+  recomputeProjectGates,
+} from "@/server/db";
 import { AUTOMATED_CHECKS } from "@/server/auto-checks";
 import { factsFromAnswer } from "@/lib/requirement-content";
 import { planRequirements, type RequirementTemplate } from "@/lib/rulebook-engine";
@@ -114,6 +119,7 @@ export async function verifyRequirementFn(input: { data: VerifyRequirementInput 
   const data = verifySchema.parse(input.data);
   const supabase = getServiceSupabase();
   const now = new Date().toISOString();
+  await assertNotArchived(supabase, data.projectId);
 
   const { data: req, error: reqErr } = await supabase
     .from("requirements")
@@ -194,6 +200,7 @@ export type SetRequirementBriefInput = z.input<typeof briefSchema>;
 export async function setRequirementBriefFn(input: { data: z.input<typeof briefSchema> }) {
   const data = briefSchema.parse(input.data);
   const supabase = getServiceSupabase();
+  await assertNotArchived(supabase, data.projectId);
   const { data: req, error: reqErr } = await supabase
     .from("requirements")
     .select("id, project_id, title")
@@ -215,25 +222,44 @@ export async function setRequirementBriefFn(input: { data: z.input<typeof briefS
 
 export async function getAdminBoardDataFn() {
   const supabase = getServiceSupabase();
-  const [projects, requirements, evidence, verifications, facts] = await Promise.all([
-    supabase.from("projects").select("*").order("created_at", { ascending: false }),
-    supabase.from("requirements").select("*").order("created_at", { ascending: true }),
+  const projects = await supabase
+    .from("projects")
+    .select("*")
+    .order("created_at", { ascending: false });
+  if (projects.error) throw projects.error;
+  const all = projects.data ?? [];
+  const active = all.filter((p) => !p.archived_at);
+  // Archived projects are never loaded further, so they can't use up the
+  // database's row limits and push out steps from active ones.
+  const ids = active.map((p) => p.id as string);
+  const [requirements, evidence, verifications, facts] = await Promise.all([
+    supabase
+      .from("requirements")
+      .select("*")
+      .in("project_id", ids)
+      .order("created_at", { ascending: true }),
     supabase
       .from("evidence")
       .select("requirement_id, kind, payload, created_at")
+      .in("project_id", ids)
       .order("created_at", { ascending: false })
       .limit(1000),
     supabase
       .from("verifications")
       .select("requirement_id, check_key, result, message, verified_by, created_at")
+      .in("project_id", ids)
       .order("created_at", { ascending: false })
       .limit(1000),
-    supabase.from("facts").select("project_id, fact_key, value").eq("status", "confirmed"),
+    supabase
+      .from("facts")
+      .select("project_id, fact_key, value")
+      .in("project_id", ids)
+      .eq("status", "confirmed"),
   ]);
-  if (projects.error) throw projects.error;
   if (requirements.error) throw requirements.error;
   return {
-    projects: projects.data ?? [],
+    projects: active,
+    archived: all.filter((p) => p.archived_at),
     requirements: requirements.data ?? [],
     evidence: evidence.data ?? [],
     verifications: verifications.data ?? [],

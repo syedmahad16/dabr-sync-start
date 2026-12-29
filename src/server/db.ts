@@ -83,6 +83,25 @@ export function isMissingColumnError(err: unknown): boolean {
   );
 }
 
+/** Stops changes to an archived project. Clients get wording without internals. */
+export async function assertNotArchived(
+  supabase: SupabaseClient,
+  projectId: string,
+  message = "This onboarding is archived. Restore it first.",
+) {
+  // select("*") so this still works before migration 007 adds the column.
+  const { data, error } = await supabase
+    .from("projects")
+    .select("*")
+    .eq("id", projectId)
+    .maybeSingle();
+  if (error) throw error;
+  if (data?.archived_at) throw new Error(message);
+}
+
+export const NOT_AVAILABLE_MESSAGE =
+  "This onboarding isn't available right now. Please contact DABR.";
+
 export async function logEvent(
   supabase: SupabaseClient,
   projectId: string,

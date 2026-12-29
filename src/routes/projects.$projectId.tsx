@@ -2,6 +2,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import {
+  Archive,
   ArrowLeft,
   Check,
   ClipboardList,
@@ -10,9 +11,9 @@ import {
   Link2,
   ListChecks,
   Lock,
-  Trash2,
 } from "lucide-react";
-import { DeleteProjectsDialog } from "@/components/app/delete-projects-dialog";
+import { ArchiveProjectsDialog } from "@/components/app/archive-projects-dialog";
+import { RestoreProjectButton } from "@/components/app/restore-project-button";
 import { AppShell, PageHeader } from "@/components/app/app-shell";
 import {
   Chip,
@@ -64,7 +65,7 @@ function ProjectPage() {
   const { projectId } = Route.useParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [deleting, setDeleting] = useState(false);
+  const [archiving, setArchiving] = useState(false);
   const query = useQuery({
     queryKey: ["project", projectId],
     queryFn: () => getProjectDetailFn({ data: projectId }),
@@ -159,35 +160,48 @@ function ProjectPage() {
                     <FileText /> Build brief
                   </Link>
                 </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="text-danger hover:bg-danger-soft hover:text-danger"
-                  onClick={() => setDeleting(true)}
-                  aria-label="Delete onboarding"
-                >
-                  <Trash2 />
-                </Button>
-                <DeleteProjectsDialog
-                  open={deleting}
-                  onOpenChange={setDeleting}
-                  projects={[
-                    {
-                      id: projectId,
-                      name: view.project.name,
-                      answered: view.reqs.filter((r) =>
-                        ["submitted", "verified", "rejected"].includes(r.status),
-                      ).length,
-                    },
-                  ]}
-                  onDeleted={() => {
+                {!view.project.archived_at && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setArchiving(true)}
+                    aria-label="Archive onboarding"
+                  >
+                    <Archive />
+                  </Button>
+                )}
+                <ArchiveProjectsDialog
+                  open={archiving}
+                  onOpenChange={setArchiving}
+                  projects={[{ id: projectId, name: view.project.name }]}
+                  onArchived={() => {
                     void queryClient.invalidateQueries({ queryKey: ["board"] });
+                    void queryClient.invalidateQueries({ queryKey: ["project", projectId] });
+                    void queryClient.invalidateQueries({ queryKey: ["portal", projectId] });
                     void navigate({ to: "/" });
                   }}
                 />
               </>
             }
           />
+
+          {view.project.archived_at && (
+            <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/30 bg-warning-soft px-5 py-4 text-sm">
+              <span className="flex items-center gap-2 font-medium text-warning">
+                <Archive className="h-4 w-4 shrink-0" />
+                Archived {timeAgo(view.project.archived_at)}. The client can&apos;t open their
+                portal, and steps can&apos;t be changed until you restore it.
+              </span>
+              <RestoreProjectButton
+                project={view.project}
+                onRestored={() => {
+                  void queryClient.invalidateQueries({ queryKey: ["board"] });
+                  void queryClient.invalidateQueries({ queryKey: ["project", projectId] });
+                  void queryClient.invalidateQueries({ queryKey: ["portal", projectId] });
+                }}
+              />
+            </div>
+          )}
 
           <div className="mb-8 grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
             <Panel

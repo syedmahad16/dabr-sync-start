@@ -3,7 +3,7 @@ import { FEATURE_LABELS, GATE_LABELS, MODULE_LABELS } from "@/lib/domain";
 import { FACT_CATALOG } from "@/lib/fact-catalog";
 import { clientText } from "@/lib/client-brand";
 import { fillSteps, getRequirementContent, type RequirementField } from "@/lib/requirement-content";
-import { getServiceSupabase } from "@/server/db";
+import { getServiceSupabase, NOT_AVAILABLE_MESSAGE } from "@/server/db";
 import { callModel, parseModelJson } from "@/server/extract";
 import { looksLikeSecret, SECRET_WARNING } from "@/lib/secret-check";
 import { DABR_CLIENT_CONTEXT } from "@/lib/dabr-context";
@@ -82,7 +82,7 @@ export async function clientHelpChatFn(input: { data: unknown }) {
     { data: allReqs },
     { data: facts },
   ] = await Promise.all([
-    supabase.from("projects").select("name").eq("id", data.projectId).maybeSingle(),
+    supabase.from("projects").select("*").eq("id", data.projectId).maybeSingle(),
     supabase
       .from("requirements")
       .select("*")
@@ -107,6 +107,7 @@ export async function clientHelpChatFn(input: { data: unknown }) {
       .eq("project_id", data.projectId)
       .eq("status", "confirmed"),
   ]);
+  if (project?.archived_at) throw new Error(NOT_AVAILABLE_MESSAGE);
   if (!project || !req || req.owner !== "client") throw new Error("This step wasn't found.");
 
   const content = getRequirementContent(req.template_key, {
