@@ -1,0 +1,68 @@
+# Database setup
+
+How to set up an **empty** Supabase project for this app. Use the test project
+first. Never run `schema.sql` on a database that is already set up: it stops with
+an error at the first policy that already exists.
+
+## New, empty database
+
+Open the Supabase SQL editor and run these files one at a time, in this order.
+Wait for each to succeed before running the next.
+
+1. `schema.sql`
+2. `migrations/001_custom_questions.sql`
+3. `migrations/002_rulebook_gaps.sql`
+4. `migrations/003_ai_usage.sql`
+5. `migrations/004_ai_calls_grants.sql`
+6. `migrations/005_ai_text_assistant.sql`
+7. `migrations/006_server_role_grants.sql`
+8. `seed.sql`
+
+`schema.sql` alone is not enough. It is the original starting point and the
+migrations bring it up to date (for example, 005 allows the `ai_chat` module).
+
+### Check it worked
+
+```sql
+select
+  (select count(*) from public.checks) as checks,                              -- 13
+  (select count(*) from public.requirement_templates) as templates,            -- 64
+  (select count(*) from public.requirement_templates
+    where module = 'ai_chat') as chat_templates,                               -- 5
+  has_table_privilege('service_role', 'public.projects', 'select') as server;  -- true
+```
+
+## Database that is already set up
+
+Run only the migrations it hasn't had yet, in number order. Test database first,
+live database only after the task's checks pass. Migrations 001 to 006 are safe
+to run more than once.
+
+`seed.sql` is also safe to run again and never creates duplicates, but it resets
+every built-in check and step to the wording in the repo. Any wording edited
+directly in the database is overwritten.
+
+## Changing the built-in checks or steps
+
+`seed.mjs` is the source and `seed.sql` is generated from it. After editing
+`seed.mjs`, run this (it needs no keys):
+
+```sh
+node supabase/seed.mjs --sql > supabase/seed.sql
+```
+
+Existing databases also need the change as a new numbered migration.
+
+`node supabase/seed.mjs` without `--sql` writes straight to the database named in
+`.env` (`VITE_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`). Check which project
+that is before running it.
+
+## Pointing the app at a database
+
+The server uses the first of each that is set:
+
+- URL: `DABR_SUPABASE_URL`, then `SUPABASE_URL`, then `VITE_SUPABASE_URL`
+- Key: `DABR_SUPABASE_SERVICE_ROLE_KEY`, then `SUPABASE_SERVICE_ROLE_KEY`
+
+In AI Studio use the `DABR_` names, because the platform fills in the plain
+`SUPABASE_` names itself. Never put a service role key behind a `VITE_` name.
