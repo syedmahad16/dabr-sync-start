@@ -11,6 +11,7 @@ import { getAdminBoardDataFn } from "@/functions/checks";
 import { computeProgress, gateIndex, isActionable, isCleared } from "@/lib/domain";
 import {
   groupBy,
+  isStuck,
   latestBy,
   type EvidenceRow,
   type ProjectRow,
@@ -47,8 +48,11 @@ function ReviewQueuePage() {
       projects.map((p) => [p.id, computeProgress(byProject.get(p.id) ?? [])]),
     );
 
+    const latest = latestBy(query.data.evidence as EvidenceRow[]);
+
     const matches: Record<FilterKey, (r: RequirementRow) => boolean> = {
-      review: (r) => r.status === "submitted",
+      // Calls for help are answered on the Requests page, so nothing is listed twice.
+      review: (r) => r.status === "submitted" && !isStuck(latest.get(r.id)),
       team: (r) =>
         r.owner === "internal" &&
         !isCleared(r.status) &&
@@ -76,7 +80,7 @@ function ReviewQueuePage() {
       groups: projects
         .map((p) => ({ project: p, reqs: visible.filter((r) => r.project_id === p.id) }))
         .filter((g) => g.reqs.length > 0),
-      evidence: latestBy(query.data.evidence as EvidenceRow[]),
+      evidence: latest,
       checks: groupBy(query.data.verifications as VerificationRow[], (v) => v.requirement_id),
       facts: new Map(
         Array.from(groupBy(query.data.facts ?? [], (f) => f.project_id).entries()).map(

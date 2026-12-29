@@ -3,6 +3,7 @@ import { useState, type ReactNode } from "react";
 import {
   ClipboardCheck,
   Gauge,
+  Inbox,
   KeyRound,
   Layers,
   LayoutDashboard,
@@ -18,6 +19,7 @@ import { cn } from "@/lib/utils";
 const NAV = [
   { to: "/", label: "Dashboard", icon: LayoutDashboard, exact: true },
   { to: "/clients", label: "Clients", icon: Users, exact: false },
+  { to: "/tickets", label: "Requests", icon: Inbox, exact: false },
   { to: "/admin", label: "New onboarding", icon: Sparkles, exact: false },
   { to: "/board", label: "Review queue", icon: ClipboardCheck, exact: false },
   { to: "/tiers", label: "Tiers", icon: Layers, exact: false },

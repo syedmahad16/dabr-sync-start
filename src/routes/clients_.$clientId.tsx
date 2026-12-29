@@ -21,6 +21,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { setPaymentLinkFn } from "@/functions/access-guides";
 import { listClientsFn } from "@/functions/auth";
 import { getClientRecordFn } from "@/functions/business-details";
+import { setSlotsFn } from "@/functions/tickets";
 import { computeProgress, GATE_LABELS } from "@/lib/domain";
 import { staffPage } from "@/lib/page-access";
 
@@ -126,6 +127,7 @@ function ClientPage() {
                   )}
                 </Panel>
               </div>
+              <Slots clientId={clientId} current={record.client.activeSlots} onSaved={refresh} />
               <PaymentLink
                 key={record.client.paymentUrl}
                 clientId={clientId}
@@ -193,6 +195,59 @@ function ClientPage() {
         </>
       )}
     </AppShell>
+  );
+}
+
+function Slots({
+  clientId,
+  current,
+  onSaved,
+}: {
+  clientId: string;
+  current: number;
+  onSaved: () => Promise<unknown>;
+}) {
+  const [busy, setBusy] = useState(false);
+  async function save(slots: number) {
+    setBusy(true);
+    try {
+      await setSlotsFn({ data: { clientId, slots } });
+      await onSaved();
+      toast.success("Saved");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't save");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Panel
+      title="Requests"
+      description="How many run at once for this client. Quick jobs don't count."
+      actions={
+        <Button asChild size="sm" variant="outline">
+          <Link to="/tickets" search={{ client: clientId }}>
+            See their requests <ArrowRight />
+          </Link>
+        </Button>
+      }
+    >
+      <label className="flex items-center gap-2 text-sm">
+        Working on at the same time
+        <select
+          value={current}
+          disabled={busy}
+          onChange={(e) => save(Number(e.target.value))}
+          className="h-9 rounded-md border bg-card px-2 text-sm"
+        >
+          {Array.from({ length: Math.max(6, current) }, (_, i) => i + 1).map((n) => (
+            <option key={n} value={n}>
+              {n}
+            </option>
+          ))}
+        </select>
+      </label>
+    </Panel>
   );
 }
 

@@ -13,12 +13,15 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as BoardRouteImport } from './routes/board'
 import { Route as ClientsRouteImport } from './routes/clients'
+import { Route as DetailsRouteImport } from './routes/details'
 import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as GuidesRouteImport } from './routes/guides'
 import { Route as HomeRouteImport } from './routes/home'
 import { Route as InviteRouteImport } from './routes/invite'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as RequestsRouteImport } from './routes/requests'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
+import { Route as TicketsRouteImport } from './routes/tickets'
 import { Route as TiersRouteImport } from './routes/tiers'
 import { Route as UsageRouteImport } from './routes/usage'
 import { Route as VoicesRouteImport } from './routes/voices'
@@ -28,6 +31,8 @@ import { Route as ClientsClientIdRouteImport } from './routes/clients_.$clientId
 import { Route as PortalProjectIdRouteImport } from './routes/portal.$projectId'
 import { Route as ProjectsProjectIdRouteImport } from './routes/projects.$projectId'
 import { Route as QuestionsProjectIdRouteImport } from './routes/questions.$projectId'
+import { Route as RequestsTicketIdRouteImport } from './routes/requests_.$ticketId'
+import { Route as TicketsTicketIdRouteImport } from './routes/tickets_.$ticketId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -47,6 +52,11 @@ const BoardRoute = BoardRouteImport.update({
 const ClientsRoute = ClientsRouteImport.update({
   id: '/clients',
   path: '/clients',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DetailsRoute = DetailsRouteImport.update({
+  id: '/details',
+  path: '/details',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ForgotPasswordRoute = ForgotPasswordRouteImport.update({
@@ -74,9 +84,19 @@ const LoginRoute = LoginRouteImport.update({
   path: '/login',
   getParentRoute: () => rootRouteImport,
 } as any)
+const RequestsRoute = RequestsRouteImport.update({
+  id: '/requests',
+  path: '/requests',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ResetPasswordRoute = ResetPasswordRouteImport.update({
   id: '/reset-password',
   path: '/reset-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TicketsRoute = TicketsRouteImport.update({
+  id: '/tickets',
+  path: '/tickets',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TiersRoute = TiersRouteImport.update({
@@ -124,18 +144,31 @@ const QuestionsProjectIdRoute = QuestionsProjectIdRouteImport.update({
   path: '/questions/$projectId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const RequestsTicketIdRoute = RequestsTicketIdRouteImport.update({
+  id: '/requests_/$ticketId',
+  path: '/requests/$ticketId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TicketsTicketIdRoute = TicketsTicketIdRouteImport.update({
+  id: '/tickets_/$ticketId',
+  path: '/tickets/$ticketId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
   '/board': typeof BoardRoute
   '/clients': typeof ClientsRoute
+  '/details': typeof DetailsRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/guides': typeof GuidesRoute
   '/home': typeof HomeRoute
   '/invite': typeof InviteRoute
   '/login': typeof LoginRoute
+  '/requests': typeof RequestsRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/tickets': typeof TicketsRoute
   '/tiers': typeof TiersRoute
   '/usage': typeof UsageRoute
   '/voices': typeof VoicesRoute
@@ -145,18 +178,23 @@ export interface FileRoutesByFullPath {
   '/portal/$projectId': typeof PortalProjectIdRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
   '/questions/$projectId': typeof QuestionsProjectIdRoute
+  '/requests/$ticketId': typeof RequestsTicketIdRoute
+  '/tickets/$ticketId': typeof TicketsTicketIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
   '/board': typeof BoardRoute
   '/clients': typeof ClientsRoute
+  '/details': typeof DetailsRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/guides': typeof GuidesRoute
   '/home': typeof HomeRoute
   '/invite': typeof InviteRoute
   '/login': typeof LoginRoute
+  '/requests': typeof RequestsRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/tickets': typeof TicketsRoute
   '/tiers': typeof TiersRoute
   '/usage': typeof UsageRoute
   '/voices': typeof VoicesRoute
@@ -166,6 +204,8 @@ export interface FileRoutesByTo {
   '/portal/$projectId': typeof PortalProjectIdRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
   '/questions/$projectId': typeof QuestionsProjectIdRoute
+  '/requests/$ticketId': typeof RequestsTicketIdRoute
+  '/tickets/$ticketId': typeof TicketsTicketIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -173,12 +213,15 @@ export interface FileRoutesById {
   '/admin': typeof AdminRoute
   '/board': typeof BoardRoute
   '/clients': typeof ClientsRoute
+  '/details': typeof DetailsRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/guides': typeof GuidesRoute
   '/home': typeof HomeRoute
   '/invite': typeof InviteRoute
   '/login': typeof LoginRoute
+  '/requests': typeof RequestsRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/tickets': typeof TicketsRoute
   '/tiers': typeof TiersRoute
   '/usage': typeof UsageRoute
   '/voices': typeof VoicesRoute
@@ -188,6 +231,8 @@ export interface FileRoutesById {
   '/portal/$projectId': typeof PortalProjectIdRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
   '/questions/$projectId': typeof QuestionsProjectIdRoute
+  '/requests_/$ticketId': typeof RequestsTicketIdRoute
+  '/tickets_/$ticketId': typeof TicketsTicketIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -196,12 +241,15 @@ export interface FileRouteTypes {
     | '/admin'
     | '/board'
     | '/clients'
+    | '/details'
     | '/forgot-password'
     | '/guides'
     | '/home'
     | '/invite'
     | '/login'
+    | '/requests'
     | '/reset-password'
+    | '/tickets'
     | '/tiers'
     | '/usage'
     | '/voices'
@@ -211,18 +259,23 @@ export interface FileRouteTypes {
     | '/portal/$projectId'
     | '/projects/$projectId'
     | '/questions/$projectId'
+    | '/requests/$ticketId'
+    | '/tickets/$ticketId'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/admin'
     | '/board'
     | '/clients'
+    | '/details'
     | '/forgot-password'
     | '/guides'
     | '/home'
     | '/invite'
     | '/login'
+    | '/requests'
     | '/reset-password'
+    | '/tickets'
     | '/tiers'
     | '/usage'
     | '/voices'
@@ -232,18 +285,23 @@ export interface FileRouteTypes {
     | '/portal/$projectId'
     | '/projects/$projectId'
     | '/questions/$projectId'
+    | '/requests/$ticketId'
+    | '/tickets/$ticketId'
   id:
     | '__root__'
     | '/'
     | '/admin'
     | '/board'
     | '/clients'
+    | '/details'
     | '/forgot-password'
     | '/guides'
     | '/home'
     | '/invite'
     | '/login'
+    | '/requests'
     | '/reset-password'
+    | '/tickets'
     | '/tiers'
     | '/usage'
     | '/voices'
@@ -253,6 +311,8 @@ export interface FileRouteTypes {
     | '/portal/$projectId'
     | '/projects/$projectId'
     | '/questions/$projectId'
+    | '/requests_/$ticketId'
+    | '/tickets_/$ticketId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -260,12 +320,15 @@ export interface RootRouteChildren {
   AdminRoute: typeof AdminRoute
   BoardRoute: typeof BoardRoute
   ClientsRoute: typeof ClientsRoute
+  DetailsRoute: typeof DetailsRoute
   ForgotPasswordRoute: typeof ForgotPasswordRoute
   GuidesRoute: typeof GuidesRoute
   HomeRoute: typeof HomeRoute
   InviteRoute: typeof InviteRoute
   LoginRoute: typeof LoginRoute
+  RequestsRoute: typeof RequestsRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
+  TicketsRoute: typeof TicketsRoute
   TiersRoute: typeof TiersRoute
   UsageRoute: typeof UsageRoute
   VoicesRoute: typeof VoicesRoute
@@ -275,6 +338,8 @@ export interface RootRouteChildren {
   PortalProjectIdRoute: typeof PortalProjectIdRoute
   ProjectsProjectIdRoute: typeof ProjectsProjectIdRoute
   QuestionsProjectIdRoute: typeof QuestionsProjectIdRoute
+  RequestsTicketIdRoute: typeof RequestsTicketIdRoute
+  TicketsTicketIdRoute: typeof TicketsTicketIdRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -305,6 +370,13 @@ declare module '@tanstack/react-router' {
       path: '/clients'
       fullPath: '/clients'
       preLoaderRoute: typeof ClientsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/details': {
+      id: '/details'
+      path: '/details'
+      fullPath: '/details'
+      preLoaderRoute: typeof DetailsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/forgot-password': {
@@ -342,11 +414,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LoginRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/requests': {
+      id: '/requests'
+      path: '/requests'
+      fullPath: '/requests'
+      preLoaderRoute: typeof RequestsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/reset-password': {
       id: '/reset-password'
       path: '/reset-password'
       fullPath: '/reset-password'
       preLoaderRoute: typeof ResetPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/tickets': {
+      id: '/tickets'
+      path: '/tickets'
+      fullPath: '/tickets'
+      preLoaderRoute: typeof TicketsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/tiers': {
@@ -412,6 +498,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof QuestionsProjectIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/requests_/$ticketId': {
+      id: '/requests_/$ticketId'
+      path: '/requests/$ticketId'
+      fullPath: '/requests/$ticketId'
+      preLoaderRoute: typeof RequestsTicketIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/tickets_/$ticketId': {
+      id: '/tickets_/$ticketId'
+      path: '/tickets/$ticketId'
+      fullPath: '/tickets/$ticketId'
+      preLoaderRoute: typeof TicketsTicketIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -420,12 +520,15 @@ const rootRouteChildren: RootRouteChildren = {
   AdminRoute: AdminRoute,
   BoardRoute: BoardRoute,
   ClientsRoute: ClientsRoute,
+  DetailsRoute: DetailsRoute,
   ForgotPasswordRoute: ForgotPasswordRoute,
   GuidesRoute: GuidesRoute,
   HomeRoute: HomeRoute,
   InviteRoute: InviteRoute,
   LoginRoute: LoginRoute,
+  RequestsRoute: RequestsRoute,
   ResetPasswordRoute: ResetPasswordRoute,
+  TicketsRoute: TicketsRoute,
   TiersRoute: TiersRoute,
   UsageRoute: UsageRoute,
   VoicesRoute: VoicesRoute,
@@ -435,6 +538,8 @@ const rootRouteChildren: RootRouteChildren = {
   PortalProjectIdRoute: PortalProjectIdRoute,
   ProjectsProjectIdRoute: ProjectsProjectIdRoute,
   QuestionsProjectIdRoute: QuestionsProjectIdRoute,
+  RequestsTicketIdRoute: RequestsTicketIdRoute,
+  TicketsTicketIdRoute: TicketsTicketIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

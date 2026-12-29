@@ -72,6 +72,8 @@ export interface Me {
   /** none: signed in, but not staff and not (or no longer) a client's member. */
   role: "staff" | "client" | "none";
   projects: Array<{ id: string; name: string }>;
+  /** The businesses a client member belongs to. Empty for staff. */
+  clients: Array<{ id: string; name: string }>;
 }
 
 async function staffName(userId: string): Promise<string | null> {
@@ -99,21 +101,28 @@ export async function getMe(): Promise<Me | null> {
   const user = await getSignedInUser();
   if (!user) return null;
   const staff = await staffName(user.id);
-  if (staff) return { email: user.email, name: staff, role: "staff", projects: [] };
+  if (staff) return { email: user.email, name: staff, role: "staff", projects: [], clients: [] };
   const clientIds = await memberClientIds(user.id);
-  if (clientIds.length === 0) return { email: user.email, name: "", role: "none", projects: [] };
-  const { data, error } = await getServiceSupabase()
-    .from("projects")
-    .select("id, name")
-    .in("client_id", clientIds)
-    .is("archived_at", null)
-    .order("created_at", { ascending: false });
-  if (error) throw error;
+  if (clientIds.length === 0)
+    return { email: user.email, name: "", role: "none", projects: [], clients: [] };
+  const supabase = getServiceSupabase();
+  const [projects, clients] = await Promise.all([
+    supabase
+      .from("projects")
+      .select("id, name")
+      .in("client_id", clientIds)
+      .is("archived_at", null)
+      .order("created_at", { ascending: false }),
+    supabase.from("clients").select("id, name").in("id", clientIds).order("name"),
+  ]);
+  if (projects.error) throw projects.error;
+  if (clients.error) throw clients.error;
   return {
     email: user.email,
     name: "",
     role: "client",
-    projects: (data ?? []).map((p) => ({ id: String(p.id), name: String(p.name) })),
+    projects: projects.data.map((p) => ({ id: String(p.id), name: String(p.name) })),
+    clients: clients.data.map((c) => ({ id: String(c.id), name: String(c.name) })),
   };
 }
 
@@ -140,6 +149,33 @@ export async function requireProjectAccess(projectId: unknown): Promise<SignedIn
   const allowed = await memberClientIds(user.id);
   if (!data?.client_id || !allowed.includes(String(data.client_id)))
     throw new Error(NOT_AVAILABLE_MESSAGE);
+  return user;
+}
+
+const REQUEST_NOT_AVAILABLE = "This isn't available right now. Please contact DABR.";
+
+/** An active member of this client. Staff have their own functions. */
+export async function requireClientMember(clientId: unknown): Promise<SignedInUser> {
+  const user = await requireUser();
+  const id = z.string().uuid(REQUEST_NOT_AVAILABLE).safeParse(clientId);
+  if (!id.success || !(await memberClientIds(user.id)).includes(id.data))
+    throw new Error(REQUEST_NOT_AVAILABLE);
+  return user;
+}
+
+/** An active member of the client this request belongs to. */
+export async function requireTicketMember(ticketId: unknown): Promise<SignedInUser> {
+  const user = await requireUser();
+  const id = z.string().uuid(REQUEST_NOT_AVAILABLE).safeParse(ticketId);
+  if (!id.success) throw new Error(REQUEST_NOT_AVAILABLE);
+  const { data, error } = await getServiceSupabase()
+    .from("tickets")
+    .select("client_id")
+    .eq("id", id.data)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data || !(await memberClientIds(user.id)).includes(String(data.client_id)))
+    throw new Error(REQUEST_NOT_AVAILABLE);
   return user;
 }
 
