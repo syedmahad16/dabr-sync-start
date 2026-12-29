@@ -23,13 +23,13 @@ export const MESSAGE_TEMPLATES = {
     `Hi ${c.firstName} — we need one thing from you to keep your build on track.\n\nWhat: ${c.requirementTitle}\nWhy: ${c.why ?? "Required for your build."}\nWhat this unblocks: ${c.unblocks ?? "Next stage"}\nTime: ~${c.minutes ?? 5} minutes\n\n${c.link ?? ""}\n\nHit reply if you have questions. — Mahad`,
 
   reminder_day2: (c: MessageContext) =>
-    `Hi ${c.firstName} — quick reminder that ${c.requirementTitle} is still open. It's blocking ${c.unblocks ?? "your build"}. About ${c.minutes ?? 5} minutes when you get a chance.\n\n${c.link ?? ""}`,
+    `Hi ${c.firstName} — quick reminder that ${c.requirementTitle} is still open. It's blocking ${c.unblocks ?? "your build"}. ${c.minutes ? `About ${c.minutes} minutes when you get a chance.` : "Your answers are saved as you go."}\n\n${c.link ?? ""}`,
 
   reminder_day4: (c: MessageContext) =>
     `Hi ${c.firstName} — ${c.requirementTitle} has been open for 4 days. Quick version: ${c.why ?? "please complete this step"}. Your ${c.unblocks ?? "build"} is waiting on it.\n\n${c.link ?? ""}`,
 
   escalation_day6: (c: MessageContext) =>
-    `Hi ${c.firstName} — ${c.requirementTitle} has been open for 6 days. This is holding up ${c.unblocks ?? "your build"}. If it's easier, we can do it together on a quick call: ${c.link ?? ""}. Or reply and tell us what's in the way.`,
+    `Hi ${c.firstName} — ${c.requirementTitle} has been open for 6 days. This is holding up ${c.unblocks ?? "your build"}. If it's easier, we can do it together on a quick call${c.link ? `: ${c.link}` : ""}. Or reply and tell us what's in the way.`,
 
   verified: (c: MessageContext) =>
     `✅ ${c.requirementTitle} verified. You're clear on this step. Next: ${c.nextRequirementTitle ?? "We will notify you shortly"}.\n\n${c.link ?? ""}`,

@@ -48,6 +48,9 @@ import {
 import { isStuck, latestBy, type EvidenceRow, type StepDraft } from "@/lib/types";
 
 export const Route = createFileRoute("/portal/$projectId")({
+  // ?step= opens one step, from a link in an email.
+  validateSearch: (x: Record<string, unknown>): { step?: string } =>
+    typeof x.step === "string" ? { step: x.step } : {},
   beforeLoad: signedInPage,
   component: ClientPortalPage,
 });
@@ -126,11 +129,12 @@ const fieldError = validateField;
 
 function ClientPortalPage() {
   const { projectId } = Route.useParams();
+  const { step } = Route.useSearch();
   const query = useQuery({
     queryKey: ["portal", projectId],
     queryFn: () => getProjectPortalDataFn({ data: projectId }),
   });
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(step ?? null);
   const [showDone, setShowDone] = useState(false);
   // Saved while on this page; newer than what the page loaded with.
   const draftsHere = useRef(new Map<string, StepDraft | null>());

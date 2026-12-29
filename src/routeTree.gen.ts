@@ -14,6 +14,7 @@ import { Route as AdminRouteImport } from './routes/admin'
 import { Route as BoardRouteImport } from './routes/board'
 import { Route as ClientsRouteImport } from './routes/clients'
 import { Route as DetailsRouteImport } from './routes/details'
+import { Route as EmailRouteImport } from './routes/email'
 import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as GuidesRouteImport } from './routes/guides'
 import { Route as HomeRouteImport } from './routes/home'
@@ -26,6 +27,7 @@ import { Route as TiersRouteImport } from './routes/tiers'
 import { Route as UsageRouteImport } from './routes/usage'
 import { Route as VoicesRouteImport } from './routes/voices'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
+import { Route as ApiJobsRouteImport } from './routes/api/jobs'
 import { Route as BriefProjectIdRouteImport } from './routes/brief.$projectId'
 import { Route as ClientsClientIdRouteImport } from './routes/clients_.$clientId'
 import { Route as PortalProjectIdRouteImport } from './routes/portal.$projectId'
@@ -57,6 +59,11 @@ const ClientsRoute = ClientsRouteImport.update({
 const DetailsRoute = DetailsRouteImport.update({
   id: '/details',
   path: '/details',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const EmailRoute = EmailRouteImport.update({
+  id: '/email',
+  path: '/email',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ForgotPasswordRoute = ForgotPasswordRouteImport.update({
@@ -119,6 +126,11 @@ const ApiHealthRoute = ApiHealthRouteImport.update({
   path: '/api/health',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiJobsRoute = ApiJobsRouteImport.update({
+  id: '/api/jobs',
+  path: '/api/jobs',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const BriefProjectIdRoute = BriefProjectIdRouteImport.update({
   id: '/brief/$projectId',
   path: '/brief/$projectId',
@@ -161,6 +173,7 @@ export interface FileRoutesByFullPath {
   '/board': typeof BoardRoute
   '/clients': typeof ClientsRoute
   '/details': typeof DetailsRoute
+  '/email': typeof EmailRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/guides': typeof GuidesRoute
   '/home': typeof HomeRoute
@@ -173,6 +186,7 @@ export interface FileRoutesByFullPath {
   '/usage': typeof UsageRoute
   '/voices': typeof VoicesRoute
   '/api/health': typeof ApiHealthRoute
+  '/api/jobs': typeof ApiJobsRoute
   '/brief/$projectId': typeof BriefProjectIdRoute
   '/clients/$clientId': typeof ClientsClientIdRoute
   '/portal/$projectId': typeof PortalProjectIdRoute
@@ -187,6 +201,7 @@ export interface FileRoutesByTo {
   '/board': typeof BoardRoute
   '/clients': typeof ClientsRoute
   '/details': typeof DetailsRoute
+  '/email': typeof EmailRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/guides': typeof GuidesRoute
   '/home': typeof HomeRoute
@@ -199,6 +214,7 @@ export interface FileRoutesByTo {
   '/usage': typeof UsageRoute
   '/voices': typeof VoicesRoute
   '/api/health': typeof ApiHealthRoute
+  '/api/jobs': typeof ApiJobsRoute
   '/brief/$projectId': typeof BriefProjectIdRoute
   '/clients/$clientId': typeof ClientsClientIdRoute
   '/portal/$projectId': typeof PortalProjectIdRoute
@@ -214,6 +230,7 @@ export interface FileRoutesById {
   '/board': typeof BoardRoute
   '/clients': typeof ClientsRoute
   '/details': typeof DetailsRoute
+  '/email': typeof EmailRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/guides': typeof GuidesRoute
   '/home': typeof HomeRoute
@@ -226,6 +243,7 @@ export interface FileRoutesById {
   '/usage': typeof UsageRoute
   '/voices': typeof VoicesRoute
   '/api/health': typeof ApiHealthRoute
+  '/api/jobs': typeof ApiJobsRoute
   '/brief/$projectId': typeof BriefProjectIdRoute
   '/clients_/$clientId': typeof ClientsClientIdRoute
   '/portal/$projectId': typeof PortalProjectIdRoute
@@ -242,6 +260,7 @@ export interface FileRouteTypes {
     | '/board'
     | '/clients'
     | '/details'
+    | '/email'
     | '/forgot-password'
     | '/guides'
     | '/home'
@@ -254,6 +273,7 @@ export interface FileRouteTypes {
     | '/usage'
     | '/voices'
     | '/api/health'
+    | '/api/jobs'
     | '/brief/$projectId'
     | '/clients/$clientId'
     | '/portal/$projectId'
@@ -268,6 +288,7 @@ export interface FileRouteTypes {
     | '/board'
     | '/clients'
     | '/details'
+    | '/email'
     | '/forgot-password'
     | '/guides'
     | '/home'
@@ -280,6 +301,7 @@ export interface FileRouteTypes {
     | '/usage'
     | '/voices'
     | '/api/health'
+    | '/api/jobs'
     | '/brief/$projectId'
     | '/clients/$clientId'
     | '/portal/$projectId'
@@ -294,6 +316,7 @@ export interface FileRouteTypes {
     | '/board'
     | '/clients'
     | '/details'
+    | '/email'
     | '/forgot-password'
     | '/guides'
     | '/home'
@@ -306,6 +329,7 @@ export interface FileRouteTypes {
     | '/usage'
     | '/voices'
     | '/api/health'
+    | '/api/jobs'
     | '/brief/$projectId'
     | '/clients_/$clientId'
     | '/portal/$projectId'
@@ -321,6 +345,7 @@ export interface RootRouteChildren {
   BoardRoute: typeof BoardRoute
   ClientsRoute: typeof ClientsRoute
   DetailsRoute: typeof DetailsRoute
+  EmailRoute: typeof EmailRoute
   ForgotPasswordRoute: typeof ForgotPasswordRoute
   GuidesRoute: typeof GuidesRoute
   HomeRoute: typeof HomeRoute
@@ -333,6 +358,7 @@ export interface RootRouteChildren {
   UsageRoute: typeof UsageRoute
   VoicesRoute: typeof VoicesRoute
   ApiHealthRoute: typeof ApiHealthRoute
+  ApiJobsRoute: typeof ApiJobsRoute
   BriefProjectIdRoute: typeof BriefProjectIdRoute
   ClientsClientIdRoute: typeof ClientsClientIdRoute
   PortalProjectIdRoute: typeof PortalProjectIdRoute
@@ -377,6 +403,13 @@ declare module '@tanstack/react-router' {
       path: '/details'
       fullPath: '/details'
       preLoaderRoute: typeof DetailsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/email': {
+      id: '/email'
+      path: '/email'
+      fullPath: '/email'
+      preLoaderRoute: typeof EmailRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/forgot-password': {
@@ -463,6 +496,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiHealthRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/jobs': {
+      id: '/api/jobs'
+      path: '/api/jobs'
+      fullPath: '/api/jobs'
+      preLoaderRoute: typeof ApiJobsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/brief/$projectId': {
       id: '/brief/$projectId'
       path: '/brief/$projectId'
@@ -521,6 +561,7 @@ const rootRouteChildren: RootRouteChildren = {
   BoardRoute: BoardRoute,
   ClientsRoute: ClientsRoute,
   DetailsRoute: DetailsRoute,
+  EmailRoute: EmailRoute,
   ForgotPasswordRoute: ForgotPasswordRoute,
   GuidesRoute: GuidesRoute,
   HomeRoute: HomeRoute,
@@ -533,6 +574,7 @@ const rootRouteChildren: RootRouteChildren = {
   UsageRoute: UsageRoute,
   VoicesRoute: VoicesRoute,
   ApiHealthRoute: ApiHealthRoute,
+  ApiJobsRoute: ApiJobsRoute,
   BriefProjectIdRoute: BriefProjectIdRoute,
   ClientsClientIdRoute: ClientsClientIdRoute,
   PortalProjectIdRoute: PortalProjectIdRoute,
