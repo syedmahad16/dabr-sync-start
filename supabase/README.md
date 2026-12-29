@@ -24,7 +24,7 @@ Wait for each to succeed before running the next.
 13. `migrations/012_business_steps.sql`
 14. `migrations/013_guides_and_payment_link.sql`
 15. `migrations/014_tickets.sql`
-15. `seed.sql`
+16. `seed.sql`
 
 `schema.sql` alone is not enough. It is the original starting point and the
 migrations bring it up to date (for example, 005 allows the `ai_chat` module).
