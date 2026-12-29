@@ -3,6 +3,7 @@ import { useState, type ReactNode } from "react";
 import {
   ClipboardCheck,
   Gauge,
+  KeyRound,
   Layers,
   LayoutDashboard,
   Menu,
@@ -21,6 +22,7 @@ const NAV = [
   { to: "/board", label: "Review queue", icon: ClipboardCheck, exact: false },
   { to: "/tiers", label: "Tiers", icon: Layers, exact: false },
   { to: "/voices", label: "Voices", icon: Mic, exact: false },
+  { to: "/guides", label: "Access guides", icon: KeyRound, exact: false },
   { to: "/usage", label: "AI usage", icon: Gauge, exact: false },
 ] as const;
 

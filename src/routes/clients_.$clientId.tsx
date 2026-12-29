@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useMemo, useState, type FormEvent } from "react";
+import { toast } from "sonner";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { AppShell, PageHeader } from "@/components/app/app-shell";
 import {
@@ -15,7 +16,9 @@ import { BusinessDetails } from "@/components/app/business-details";
 import { ClientActivity } from "@/components/app/client-activity";
 import { ClientAccessPanel } from "@/components/app/client-access";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { setPaymentLinkFn } from "@/functions/access-guides";
 import { listClientsFn } from "@/functions/auth";
 import { getClientRecordFn } from "@/functions/business-details";
 import { computeProgress, GATE_LABELS } from "@/lib/domain";
@@ -123,6 +126,12 @@ function ClientPage() {
                   )}
                 </Panel>
               </div>
+              <PaymentLink
+                key={record.client.paymentUrl}
+                clientId={clientId}
+                current={record.client.paymentUrl}
+                onSaved={refresh}
+              />
               <Panel title="People" description="Who can open this client's portal.">
                 {people ? (
                   <ClientAccessPanel
@@ -184,5 +193,53 @@ function ClientPage() {
         </>
       )}
     </AppShell>
+  );
+}
+
+function PaymentLink({
+  clientId,
+  current,
+  onSaved,
+}: {
+  clientId: string;
+  current: string;
+  onSaved: () => Promise<unknown>;
+}) {
+  const [url, setUrl] = useState(current);
+  const [busy, setBusy] = useState(false);
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const res = await setPaymentLinkFn({ data: { clientId, url } });
+      if (res.error) toast.error(res.error);
+      else {
+        toast.success(url.trim() ? "Payment link saved" : "Payment link removed");
+        await onSaved();
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't save");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Panel
+      title="Payment page"
+      description="Shown on the client's home page as a link. Card details never go through this app."
+    >
+      <form onSubmit={save} className="flex flex-wrap gap-2">
+        <Input
+          value={url}
+          onChange={(e) => setUrl(e.target.value)}
+          placeholder="https://… (leave empty for none)"
+          aria-label="Payment page link"
+          className="min-w-60 flex-1"
+        />
+        <Button type="submit" variant="outline" disabled={busy || url.trim() === current}>
+          Save link
+        </Button>
+      </form>
+    </Panel>
   );
 }

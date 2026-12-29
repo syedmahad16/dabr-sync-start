@@ -173,7 +173,11 @@ export async function getClientRecordFn(input: { data: { clientId: string } }) {
   const { clientId } = z.object({ clientId: z.string().uuid() }).parse(input.data);
   const supabase = getServiceSupabase();
   const [client, projects, versions, details] = await Promise.all([
-    supabase.from("clients").select("id, name, status, timezone").eq("id", clientId).maybeSingle(),
+    supabase
+      .from("clients")
+      .select("id, name, status, timezone, payment_url")
+      .eq("id", clientId)
+      .maybeSingle(),
     supabase
       .from("projects")
       .select("id, name, archived_at, created_at, requirements(id, gate, blocks, status, owner)")
@@ -239,6 +243,7 @@ export async function getClientRecordFn(input: { data: { clientId: string } }) {
       id: String(client.data.id),
       name: String(client.data.name),
       timezone: String(client.data.timezone),
+      paymentUrl: (client.data.payment_url as string | null) ?? "",
     },
     projects: (projects.data ?? []).map((p) => ({
       id: String(p.id),

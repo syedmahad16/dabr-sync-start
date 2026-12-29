@@ -20,20 +20,24 @@ import {
 import { useDraft, type DraftStatus } from "@/components/app/use-draft";
 import { answerLines, firstUnfinished, pageErrors, splitIntoPages } from "@/lib/form-pages";
 import { BusinessInput, BusinessOptions, isBusinessInput } from "@/components/app/business-inputs";
+import { AccessGuidePicker } from "@/components/app/access-guide";
+import { CompletionBar } from "@/components/app/progress-bar";
+import type { AccessGuide } from "@/lib/access-guides";
+import { awaitingOurDraft, portalProgress, stepsToDo } from "@/lib/portal-progress";
 import { ClientShell } from "@/components/app/client-shell";
 import { askClientHelp, ClientHelp } from "@/components/app/client-help";
 import type { PortalStep } from "@/lib/portal-view";
 import { mergeKnown, prefillShared, typedDetails, type TypedDetails } from "@/lib/shared-details";
 import { signedInPage } from "@/lib/page-access";
 import { clientContent, clientText } from "@/lib/client-brand";
-import { EmptyState, ErrorBlock, LoadingBlock, ProgressRing } from "@/components/app/bits";
+import { EmptyState, ErrorBlock, LoadingBlock } from "@/components/app/bits";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { getProjectPortalDataFn, submitRequirementFn } from "@/functions/projects";
-import { FEATURE_LABELS, GATE_LABELS, gateIndex, type GateKey } from "@/lib/domain";
+import { FEATURE_LABELS, GATE_LABELS, type GateKey } from "@/lib/domain";
 import {
   fillSteps,
   getRequirementContent,
@@ -49,19 +53,6 @@ export const Route = createFileRoute("/portal/$projectId")({
 });
 
 const OPEN = new Set(["requested", "not_started", "rejected"]);
-
-/**
- * Rulebook approvals of built work (script, copy, design...) need something to
- * look at. Until DABR shares it (requirement description), they wait on us.
- */
-function awaitingOurDraft(r: PortalStep): boolean {
-  return (
-    r.type === "approval" &&
-    Boolean(r.template_key) &&
-    !r.template_key!.startsWith("core.") &&
-    !(r.description ?? "").trim()
-  );
-}
 
 /** Pre-fills an answer from what we already know, so the client only checks it. */
 function prefillFor(req: PortalStep, facts: Map<string, string>): Record<string, string> {
@@ -149,36 +140,7 @@ function ClientPortalPage() {
     if (!query.data?.project) return null;
     const reqs = query.data.requirements;
     const client = reqs.filter((r) => r.owner === "client");
-    // Within a stage: core basics first, then questions/decisions (e.g. "which
-    // registrar?") before the access they lead to, then files, then access.
-    const TYPE_RANK: Record<string, number> = {
-      info: 1,
-      decision: 1,
-      approval: 1,
-      file: 2,
-      access: 3,
-    };
-    const MODULE_ORDER = [
-      "core",
-      "a2p",
-      "voice_ai",
-      "ai_chat",
-      "booking",
-      "website",
-      "domain",
-      "ghl_buildout",
-    ];
-    const sortKey = (r: PortalStep) =>
-      (r.status === "rejected" ? 0 : 1) * 10_000 +
-      gateIndex(r.gate) * 1_000 +
-      (r.module === "core" ? 0 : (TYPE_RANK[r.type] ?? 4)) * 100 +
-      Math.max(0, MODULE_ORDER.indexOf(r.module)) * 10 +
-      (r.source === "custom" ? 1 : 0) -
-      // Locations tick off services, so services come first; both before the rest.
-      (r.template_key === "biz.services" ? 0.5 : r.template_key === "biz.locations" ? 0.25 : 0);
-    const todo = client
-      .filter((r) => OPEN.has(r.status) && !awaitingOurDraft(r))
-      .sort((a, b) => sortKey(a) - sortKey(b));
+    const todo = stepsToDo(client);
     const preparing = client.filter((r) => OPEN.has(r.status) && awaitingOurDraft(r));
     const comingUp: PortalStep[] = [];
     const facts = new Map(
@@ -219,7 +181,7 @@ function ClientPortalPage() {
     return {
       project: query.data.project,
       features: query.data.features,
-      clientTotal: client.length,
+      steps: client,
       todo,
       preparing,
       comingUp,
@@ -267,30 +229,21 @@ function ClientPortalPage() {
     );
   }
 
-  const doneCount = view.done.length;
-  const sentCount = doneCount + view.inReview.length;
-  const pct = view.clientTotal ? (sentCount / view.clientTotal) * 100 : 0;
+  const progress = portalProgress(view.steps);
 
   return (
     <PortalFrame>
       {/* Hero */}
       <section className="relative overflow-hidden rounded-2xl border bg-card p-6 shadow-card sm:p-8">
         <div className="bg-grid pointer-events-none absolute inset-0 opacity-60 [mask-image:linear-gradient(to_bottom,black,transparent)]" />
-        <div className="relative flex flex-wrap items-center gap-6">
-          <ProgressRing value={pct} size={84} stroke={8} />
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-medium text-muted-foreground">
-              Your <span className="font-accent text-base">onboarding</span>
-            </p>
-            <h1 className="mt-1 text-3xl font-semibold tracking-tight sm:text-4xl">
-              {view.project.name}
-            </h1>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {view.todo.length === 0
-                ? `${sentCount} of ${view.clientTotal} sent · ${doneCount} verified${view.inReview.length ? `, ${view.inReview.length} in review` : ""}`
-                : `${view.todo.length} step${view.todo.length === 1 ? "" : "s"} need${view.todo.length === 1 ? "s" : ""} you · ${sentCount} of ${view.clientTotal} sent (${doneCount} verified)`}
-            </p>
-          </div>
+        <div className="relative">
+          <p className="text-sm font-medium text-muted-foreground">
+            Your <span className="font-accent text-base">onboarding</span>
+          </p>
+          <h1 className="mb-5 mt-1 text-3xl font-semibold tracking-tight sm:text-4xl">
+            {view.project.name}
+          </h1>
+          <CompletionBar progress={progress} />
         </div>
         {view.features.length > 0 && (
           <div className="relative mt-6 flex flex-wrap gap-2 border-t pt-4">
@@ -349,6 +302,7 @@ function ClientPortalPage() {
                     : query.data?.drafts.find((d) => d.requirement_id === current.id)
                 }
                 onDraft={(d) => draftsHere.current.set(current.id, d)}
+                guides={(query.data?.guides ?? []).filter((x) => x.step === current.template_key)}
                 startedByOther={query.data?.startedByOthers.includes(current.id) ?? false}
                 onDone={async () => {
                   // Move on to the step after this one, not back to the top of the list
@@ -569,6 +523,13 @@ function DraftNote({ status }: { status: DraftStatus }) {
   );
 }
 
+const GUIDE_WHAT: Record<string, string> = {
+  "domain.access": "our domain and its DNS records",
+  "web.current_site_access": "our website",
+  "voice.telecom_access": "our phone provider account",
+  "booking.access": "our booking system",
+};
+
 function StepForm({
   req,
   projectId,
@@ -580,6 +541,7 @@ function StepForm({
   draft,
   onDraft,
   startedByOther,
+  guides,
   onDone,
 }: {
   req: PortalStep;
@@ -593,6 +555,8 @@ function StepForm({
   draft: StepDraft | undefined;
   onDraft: (d: StepDraft | null) => void;
   startedByOther: boolean;
+  /** How to give access, for each provider this step has a guide for. */
+  guides: Array<Pick<AccessGuide, "id" | "step" | "provider" | "link" | "instructions">>;
   onDone: () => Promise<void>;
 }) {
   const content = clientContent(
@@ -712,7 +676,9 @@ function StepForm({
           value: notes.trim() || (isAccess ? "Access granted" : isApproval ? "Approved" : ""),
           fields: usesFields
             ? Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v.trim()]))
-            : {},
+            : values.provider && !stuck
+              ? { provider: values.provider }
+              : {},
           stuck,
           lastAnswerAt: previous?.created_at ?? null,
         },
@@ -866,7 +832,20 @@ function StepForm({
           </div>
         )}
 
-        {isAccess && steps && !stuck && (
+        {isAccess && guides.length > 0 && !stuck && (
+          <AccessGuidePicker
+            guides={guides}
+            value={values.provider ?? ""}
+            onChange={(provider) => setValues((v) => ({ ...v, provider }))}
+            onAskDabr={(text) => {
+              setNotes(text);
+              setStuck(true);
+            }}
+            what={GUIDE_WHAT[req.template_key ?? ""] ?? "our account"}
+          />
+        )}
+
+        {isAccess && steps && guides.length === 0 && !stuck && (
           <ol className="space-y-2.5">
             {steps.map((s, i) => (
               <li key={i} className="flex gap-3 text-sm">

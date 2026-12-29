@@ -21,6 +21,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
+import { InviteEmailWarning } from "@/components/app/invite-email-warning";
 import { TierDeliverables, TierPicker } from "@/components/app/tier-start";
 import type { Tier } from "@/lib/tiers";
 import { AppShell, PageHeader } from "@/components/app/app-shell";
@@ -3092,6 +3093,7 @@ function GenerateStep(props: {
           </p>
         )}
       </Panel>
+      <InviteEmailWarning />
       <StepNav
         onBack={props.onBack}
         onNext={props.onGenerate}

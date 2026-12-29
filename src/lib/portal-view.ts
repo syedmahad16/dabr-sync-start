@@ -20,6 +20,7 @@ export type PortalStep = Pick<
   | "description"
   | "fields"
   | "source"
+  | "created_at"
 >;
 
 /**
@@ -67,6 +68,7 @@ export function buildPortalView(
       description: clientText(r.description),
       fields: Array.isArray(r.fields) ? (r.fields as RequirementField[]).map(clientField) : null,
       source: r.source,
+      created_at: r.created_at,
     })),
     features: progress.features.map((f) => ({ feature: f.feature, ready: f.ready })),
     // Third-party waits (such as the carrier review) are the one thing on our

@@ -37,7 +37,7 @@ export function HoursEditor({
           return (
             <div key={day} className="flex flex-wrap items-start gap-x-3 gap-y-2 px-3 py-2.5">
               <span className="w-10 pt-1.5 text-sm font-medium">{label}</span>
-              <div className="min-w-0 flex-1 space-y-2">
+              <div className="min-w-[17.5rem] flex-1 space-y-2">
                 {periods.length === 0 && (
                   <p className="pt-1.5 text-sm text-muted-foreground">Closed</p>
                 )}

@@ -1472,9 +1472,13 @@ export function getRequirementContent(
 }
 
 /** The email DABR wants clients to invite (set VITE_AGENCY_INVITE_EMAIL). */
+const agencyEmail = () =>
+  (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_AGENCY_INVITE_EMAIL;
+
+export const hasInviteEmail = () => Boolean(agencyEmail()?.trim());
+
 export function inviteEmail(): string {
-  const v = (import.meta as { env?: Record<string, string | undefined> }).env
-    ?.VITE_AGENCY_INVITE_EMAIL;
+  const v = agencyEmail();
   return v && v.trim() ? v.trim() : "the DABR email from your welcome message";
 }
 
