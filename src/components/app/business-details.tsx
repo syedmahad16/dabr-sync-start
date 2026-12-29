@@ -1,10 +1,11 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { createContext, useContext, useState, type FormEvent, type ReactNode } from "react";
 import { ChevronDown, Clock, Loader2, MapPin, Pencil, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { FormError } from "@/components/app/auth-card";
 import { Chip, Panel } from "@/components/app/bits";
 import { emptyHours, HoursEditor } from "@/components/app/hours-editor";
 import { Button } from "@/components/ui/button";
+import { Link } from "@tanstack/react-router";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
@@ -61,119 +62,170 @@ const serviceValue = (s: ServiceRecord): ServiceDetails => ({
   active: s.active,
 });
 
-/** Locations, hours and services for one client. Every save is versioned. */
+export type DetailsRecord = Pick<ClientRecord, "locations" | "services" | "settings"> & {
+  client: { id: string; timezone: string };
+};
+type Save = (data: SaveDetailInput) => Promise<{ error: string | null }>;
+
+/** How the client's own page differs: edits are collected and sent as a request. */
+export interface ClientMode {
+  save: Save;
+  /** "kind:id" of details waiting for DABR, with the request they're in. */
+  requested: ReadonlyMap<string, string>;
+  /** "kind:id" of edits not sent yet. */
+  unsent: ReadonlySet<string>;
+}
+
+const Mode = createContext<ClientMode | null>(null);
+const staffSave: Save = (data) => saveDetailFn({ data });
+
+function useDetail(kind: SaveDetailInput["kind"], id: string) {
+  const mode = useContext(Mode);
+  const key = `${kind}:${id}`;
+  return { ticketId: mode?.requested.get(key), unsent: mode?.unsent.has(key) ?? false };
+}
+
+/** "Change requested" or "Not sent yet" next to a detail. Nothing for staff. */
+function DetailTag({ kind, id }: { kind: SaveDetailInput["kind"]; id: string }) {
+  const { ticketId, unsent } = useDetail(kind, id);
+  if (ticketId)
+    return (
+      <Link to="/requests/$ticketId" params={{ ticketId }}>
+        <Chip tone="info">Change requested</Chip>
+      </Link>
+    );
+  return unsent ? <Chip tone="warning">Not sent yet</Chip> : null;
+}
+
+/**
+ * Locations, hours and services for one client. For staff every save is live
+ * and versioned. With clientMode, nothing is live until DABR finishes it.
+ */
 export function BusinessDetails({
   record,
   onSaved,
+  clientMode,
 }: {
-  record: ClientRecord;
+  record: DetailsRecord;
   onSaved: () => Promise<unknown>;
+  clientMode?: ClientMode;
 }) {
   const [editing, setEditing] = useState<Editing | null>(null);
   const activeServices = record.services.filter((s) => s.active);
 
   return (
-    <div className="space-y-5">
-      <Panel
-        title="Locations"
-        description="Hours and services are set for each location."
-        actions={
-          <Button size="sm" onClick={() => setEditing({ kind: "location", row: null })}>
-            <Plus /> Add location
-          </Button>
-        }
-        bodyClassName="p-0"
-      >
-        {record.locations.length === 0 ? (
-          <p className="p-5 text-sm text-muted-foreground">No locations yet.</p>
-        ) : (
-          <ul className="divide-y">
-            {record.locations.map((l) => (
-              <LocationRow
-                key={l.id}
-                clientId={record.client.id}
-                location={l}
-                services={activeServices}
-                startOpen={record.locations.length === 1}
-                onEdit={setEditing}
-                onSaved={onSaved}
-              />
-            ))}
-          </ul>
-        )}
-      </Panel>
+    <Mode.Provider value={clientMode ?? null}>
+      <div className="space-y-5">
+        <Panel
+          title="Locations"
+          description="Hours and services are set for each location."
+          actions={
+            <Button size="sm" onClick={() => setEditing({ kind: "location", row: null })}>
+              <Plus /> Add location
+            </Button>
+          }
+          bodyClassName="p-0"
+        >
+          {record.locations.length === 0 ? (
+            <p className="p-5 text-sm text-muted-foreground">No locations yet.</p>
+          ) : (
+            <ul className="divide-y">
+              {record.locations.map((l) => (
+                <LocationRow
+                  key={l.id}
+                  clientId={record.client.id}
+                  location={l}
+                  services={activeServices}
+                  startOpen={record.locations.length === 1}
+                  onEdit={setEditing}
+                  onSaved={onSaved}
+                />
+              ))}
+            </ul>
+          )}
+        </Panel>
 
-      <Panel
-        title="Services"
-        description="Change a service here and it changes everywhere it's offered."
-        actions={
-          <Button size="sm" onClick={() => setEditing({ kind: "service", row: null })}>
-            <Plus /> Add service
-          </Button>
-        }
-        bodyClassName="p-0"
-      >
-        {record.services.length === 0 ? (
-          <p className="p-5 text-sm text-muted-foreground">No services yet.</p>
-        ) : (
-          <ul className="divide-y">
-            {record.services.map((s) => {
-              const at = record.locations.filter((l) => l.active && l.serviceIds.includes(s.id));
-              return (
-                <li key={s.id} className="flex items-start gap-3 px-5 py-3">
-                  <div className="min-w-0 flex-1 text-sm">
-                    <span className={cn("font-medium", !s.active && "text-muted-foreground")}>
-                      {s.name}
-                    </span>{" "}
-                    {!s.active && <Chip>Switched off</Chip>}
-                    {s.description && (
-                      <p className="mt-0.5 whitespace-pre-wrap text-muted-foreground">
-                        {s.description}
+        <Panel
+          title="Services"
+          description="Change a service here and it changes everywhere it's offered."
+          actions={
+            <Button size="sm" onClick={() => setEditing({ kind: "service", row: null })}>
+              <Plus /> Add service
+            </Button>
+          }
+          bodyClassName="p-0"
+        >
+          {record.services.length === 0 ? (
+            <p className="p-5 text-sm text-muted-foreground">No services yet.</p>
+          ) : (
+            <ul className="divide-y">
+              {record.services.map((s) => {
+                const at = record.locations.filter((l) => l.active && l.serviceIds.includes(s.id));
+                return (
+                  <li key={s.id} className="flex items-start gap-3 px-5 py-3">
+                    <div className="min-w-0 flex-1 text-sm">
+                      <span className={cn("font-medium", !s.active && "text-muted-foreground")}>
+                        {s.name}
+                      </span>{" "}
+                      {!s.active && <Chip>Switched off</Chip>}{" "}
+                      <DetailTag kind="service" id={s.id} />
+                      {s.description && (
+                        <p className="mt-0.5 whitespace-pre-wrap text-muted-foreground">
+                          {s.description}
+                        </p>
+                      )}
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        {[
+                          s.price_note,
+                          at.length
+                            ? `At ${at.map((l) => l.name).join(", ")}`
+                            : "Not at any location",
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
                       </p>
-                    )}
-                    <p className="mt-0.5 text-xs text-muted-foreground">
-                      {[
-                        s.price_note,
-                        at.length
-                          ? `At ${at.map((l) => l.name).join(", ")}`
-                          : "Not at any location",
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </p>
-                  </div>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => setEditing({ kind: "service", row: s })}
-                    aria-label={`Edit ${s.name}`}
-                  >
-                    <Pencil /> Edit
-                  </Button>
-                </li>
-              );
-            })}
-          </ul>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={clientMode?.requested.has(`service:${s.id}`)}
+                      onClick={() => setEditing({ kind: "service", row: s })}
+                      aria-label={`Edit ${s.name}`}
+                    >
+                      <Pencil /> Edit
+                    </Button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </Panel>
+
+        <Panel
+          title="AI voice and languages"
+          description={
+            clientMode
+              ? "To change these, send us a request."
+              : "From the client's onboarding answers."
+          }
+        >
+          <p className="text-sm">
+            Voice: {record.settings?.voice ?? "DABR picks"} · Languages:{" "}
+            {record.settings?.languages.join(", ") || "Not set"}
+          </p>
+        </Panel>
+
+        {editing && (
+          <EditDialog
+            key={`${editing.kind}:${editing.row?.id ?? "new"}`}
+            record={record}
+            editing={editing}
+            onClose={() => setEditing(null)}
+            onSaved={onSaved}
+          />
         )}
-      </Panel>
-
-      <Panel title="AI voice and languages" description="From the client's onboarding answers.">
-        <p className="text-sm">
-          Voice: {record.settings?.voice ?? "DABR picks"} · Languages:{" "}
-          {record.settings?.languages.join(", ") || "Not set"}
-        </p>
-      </Panel>
-
-      {editing && (
-        <EditDialog
-          key={`${editing.kind}:${editing.row?.id ?? "new"}`}
-          record={record}
-          editing={editing}
-          onClose={() => setEditing(null)}
-          onSaved={onSaved}
-        />
-      )}
-    </div>
+      </div>
+    </Mode.Provider>
   );
 }
 
@@ -192,6 +244,13 @@ function LocationRow({
   onEdit: (e: Editing) => void;
   onSaved: () => Promise<unknown>;
 }) {
+  const save = useContext(Mode)?.save ?? staffSave;
+  const isClient = useContext(Mode) !== null;
+  const requested = {
+    location: useDetail("location", l.id).ticketId,
+    hours: useDetail("hours", l.id).ticketId,
+    services: useDetail("location_services", l.id).ticketId,
+  };
   const [open, setOpen] = useState(startOpen);
   const [ticked, setTicked] = useState<Set<string> | null>(null);
   const [busy, setBusy] = useState(false);
@@ -202,17 +261,15 @@ function LocationRow({
   async function saveServices() {
     setBusy(true);
     try {
-      const res = await saveDetailFn({
-        data: {
-          clientId,
-          kind: "location_services",
-          id: l.id,
-          value: [...current],
-          expected: l.serviceIds,
-        },
+      const res = await save({
+        clientId,
+        kind: "location_services",
+        id: l.id,
+        value: [...current],
+        expected: l.serviceIds,
       });
       if (res.error) toast.error(res.error);
-      else toast.success(`Services saved for ${l.name}`);
+      else if (!isClient) toast.success(`Services saved for ${l.name}`);
       await onSaved();
       setTicked(null);
     } catch (err) {
@@ -251,9 +308,11 @@ function LocationRow({
             )}
           </span>
         </button>
+        <DetailTag kind="location" id={l.id} />
         <Button
           size="sm"
           variant="ghost"
+          disabled={Boolean(requested.location)}
           onClick={() => onEdit({ kind: "location", row: l })}
           aria-label={`Edit ${l.name}`}
         >
@@ -287,19 +346,24 @@ function LocationRow({
                 ) : (
                   <p className="text-muted-foreground">Hours not set</p>
                 )}
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="mt-2"
-                  onClick={() => onEdit({ kind: "hours", row: l })}
-                >
-                  {l.hours ? "Change hours" : "Set hours"}
-                </Button>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={Boolean(requested.hours)}
+                    onClick={() => onEdit({ kind: "hours", row: l })}
+                  >
+                    {l.hours ? "Change hours" : "Set hours"}
+                  </Button>
+                  <DetailTag kind="hours" id={l.id} />
+                </div>
               </div>
             </div>
           </div>
-          <fieldset disabled={busy}>
-            <legend className="mb-2 text-sm font-medium">Services offered here</legend>
+          <fieldset disabled={busy || Boolean(requested.services)}>
+            <legend className="mb-2 text-sm font-medium">
+              Services offered here <DetailTag kind="location_services" id={l.id} />
+            </legend>
             {services.length === 0 ? (
               <p className="text-sm text-muted-foreground">Add a service below first.</p>
             ) : (
@@ -321,7 +385,8 @@ function LocationRow({
                 {changed && (
                   <div className="flex gap-2 pt-1">
                     <Button size="sm" onClick={saveServices}>
-                      {busy && <Loader2 className="animate-spin" />} Save services
+                      {busy && <Loader2 className="animate-spin" />}{" "}
+                      {isClient ? "Add to my changes" : "Save services"}
                     </Button>
                     <Button size="sm" variant="ghost" onClick={() => setTicked(null)}>
                       Cancel
@@ -352,11 +417,13 @@ function EditDialog({
   onClose,
   onSaved,
 }: {
-  record: ClientRecord;
+  record: DetailsRecord;
   editing: Editing;
   onClose: () => void;
   onSaved: () => Promise<unknown>;
 }) {
+  const mode = useContext(Mode);
+  const save = mode?.save ?? staffSave;
   const clientId = record.client.id;
   const isNew = editing.row === null;
   const [id] = useState(() => editing.row?.id ?? crypto.randomUUID());
@@ -399,11 +466,11 @@ function EditDialog({
             }
           : { clientId, id, kind: "hours", value: hours, expected: editing.row.hours };
     try {
-      const res = await saveDetailFn({ data });
+      const res = await save(data);
       await onSaved();
       if (res.error) setError(res.error);
       else {
-        toast.success("Saved");
+        if (!mode) toast.success("Saved");
         onClose();
       }
     } catch (err) {
@@ -427,7 +494,9 @@ function EditDialog({
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>
             <DialogDescription>
-              This is the live value. The old one stays in Activity, where you can undo it.
+              {mode
+                ? "Nothing changes yet. You can check everything before you send it to DABR."
+                : "This is the live value. The old one stays in Activity, where you can undo it."}
             </DialogDescription>
           </DialogHeader>
 
@@ -544,7 +613,7 @@ function EditDialog({
               Cancel
             </Button>
             <Button type="submit" disabled={busy}>
-              {busy && <Loader2 className="animate-spin" />} Save
+              {busy && <Loader2 className="animate-spin" />} {mode ? "Add to my changes" : "Save"}
             </Button>
           </DialogFooter>
         </form>

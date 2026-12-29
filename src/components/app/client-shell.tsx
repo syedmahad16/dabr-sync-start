@@ -9,8 +9,8 @@ const linkClass =
 const activeProps = { className: "bg-brand-soft text-primary" };
 
 /**
- * The client's layout. Requests, Business details and Performance join the
- * menu when they're built. Staff see it too when they open a client's portal.
+ * The client's layout. Performance joins the menu when it's built. Staff see it
+ * too when they open a client's portal.
  */
 export function ClientShell({ me, children }: { me: Me; children: ReactNode }) {
   const staff = me.role === "staff";
@@ -39,6 +39,16 @@ export function ClientShell({ me, children }: { me: Me; children: ReactNode }) {
                     Onboarding
                   </Link>
                 )}
+                {me.clients.length > 0 && (
+                  <>
+                    <Link to="/requests" className={linkClass} activeProps={activeProps}>
+                      Requests
+                    </Link>
+                    <Link to="/details" className={linkClass} activeProps={activeProps}>
+                      Business details
+                    </Link>
+                  </>
+                )}
                 <SignOutButton />
               </>
             )}
@@ -47,5 +57,32 @@ export function ClientShell({ me, children }: { me: Me; children: ReactNode }) {
       </header>
       <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6">{children}</main>
     </div>
+  );
+}
+
+/** The business a page is about. Most people have one, so nothing shows. */
+export function ClientPicker({
+  me,
+  clientId,
+  onChange,
+}: {
+  me: Me;
+  clientId: string;
+  onChange: (id: string) => void;
+}) {
+  if (me.clients.length < 2) return null;
+  return (
+    <select
+      aria-label="Business"
+      value={clientId}
+      onChange={(e) => onChange(e.target.value)}
+      className="h-9 rounded-md border bg-card px-2 text-sm"
+    >
+      {me.clients.map((c) => (
+        <option key={c.id} value={c.id}>
+          {c.name}
+        </option>
+      ))}
+    </select>
   );
 }

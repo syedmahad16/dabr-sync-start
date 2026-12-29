@@ -152,20 +152,22 @@ export async function requireProjectAccess(projectId: unknown): Promise<SignedIn
   return user;
 }
 
+const REQUEST_NOT_AVAILABLE = "This isn't available right now. Please contact DABR.";
+
 /** An active member of this client. Staff have their own functions. */
 export async function requireClientMember(clientId: unknown): Promise<SignedInUser> {
   const user = await requireUser();
-  const id = z.string().uuid(NOT_AVAILABLE_MESSAGE).safeParse(clientId);
+  const id = z.string().uuid(REQUEST_NOT_AVAILABLE).safeParse(clientId);
   if (!id.success || !(await memberClientIds(user.id)).includes(id.data))
-    throw new Error(NOT_AVAILABLE_MESSAGE);
+    throw new Error(REQUEST_NOT_AVAILABLE);
   return user;
 }
 
 /** An active member of the client this request belongs to. */
 export async function requireTicketMember(ticketId: unknown): Promise<SignedInUser> {
   const user = await requireUser();
-  const id = z.string().uuid(NOT_AVAILABLE_MESSAGE).safeParse(ticketId);
-  if (!id.success) throw new Error(NOT_AVAILABLE_MESSAGE);
+  const id = z.string().uuid(REQUEST_NOT_AVAILABLE).safeParse(ticketId);
+  if (!id.success) throw new Error(REQUEST_NOT_AVAILABLE);
   const { data, error } = await getServiceSupabase()
     .from("tickets")
     .select("client_id")
@@ -173,7 +175,7 @@ export async function requireTicketMember(ticketId: unknown): Promise<SignedInUs
     .maybeSingle();
   if (error) throw error;
   if (!data || !(await memberClientIds(user.id)).includes(String(data.client_id)))
-    throw new Error(NOT_AVAILABLE_MESSAGE);
+    throw new Error(REQUEST_NOT_AVAILABLE);
   return user;
 }
 

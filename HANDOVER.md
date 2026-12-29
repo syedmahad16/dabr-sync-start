@@ -113,6 +113,7 @@ The Supabase project is **already provisioned and seeded** in the cloud:
 - `/` is now a dashboard (stats, every project with stage + feature progress).
 - `/admin` is a 4-step flow: Sources → Review facts (modules, rulebook switches, conflicts, facts) → Client questions (editor + AI assistant) → Generate.
 - `/board` is a review queue with filters (needs review, team tasks, sent back, with client, all open), shows what the client submitted and check results; send back / waive use a dialog, not `window.prompt`.
+- Requests: clients use `/requests` and `/details`; staff use `/tickets`. The rules for moves are in `src/lib/tickets.ts`; the queue, slots and detail changes run in database functions (`supabase/migrations/014_tickets.sql`). `src/lib/ticket-view.ts` is the only shape of a request sent to clients: never add size, clocks or notes to it. "I can't do this yet" steps show on `/tickets` and not under "Needs review".
 - New `/projects/$projectId` page: stages, per-feature readiness, requirements by stage, facts with quotes, activity log.
 - `/portal/$projectId`: one step at a time with separate labelled fields per item (`src/lib/requirement-content.ts`), access instructions, approvals, "coming up" and "we're reviewing" lists, mobile-friendly.
 - `/brief/$projectId`: printable brief with confirmed facts and submitted details.

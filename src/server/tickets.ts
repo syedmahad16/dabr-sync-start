@@ -7,6 +7,7 @@ import {
   type ServiceRecord,
 } from "@/server/business-details";
 import {
+  canonical,
   DETAIL_SCHEMAS,
   describeDetail,
   DETAIL_LABELS,
@@ -206,15 +207,6 @@ export async function createRequestFn(input: {
   return { error: null, id: res.status === "saved" ? res.id : null };
 }
 
-/** The text of a value, with keys in a fixed order, so equal values match. */
-function canonical(v: unknown): string {
-  return JSON.stringify(v, (_, x: unknown) =>
-    x && typeof x === "object" && !Array.isArray(x)
-      ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b)))
-      : x,
-  );
-}
-
 const EDITABLE = ["location", "hours", "service", "location_services"] as const;
 const detailChangeSchema = z.object({
   clientId: z.string().uuid(),
@@ -224,19 +216,15 @@ const detailChangeSchema = z.object({
       z.object({
         kind: z.enum(EDITABLE),
         id: z.string().uuid(),
-        value: z.unknown(),
-        /** What the person was looking at, as JSON text; "null" when it's new. */
+        /** Both as JSON text. expected: what the person was looking at, "null" when it's new. */
+        value: z.string().max(100_000),
         expected: z.string().max(100_000),
       }),
     )
     .min(1)
     .max(100),
 });
-export type DetailChangeInput = {
-  clientId: string;
-  note?: string;
-  edits: Array<{ kind: (typeof EDITABLE)[number]; id: string; value: {} | null; expected: string }>;
-};
+export type DetailChangeInput = z.input<typeof detailChangeSchema>;
 
 function liveValue(
   kind: DetailKind,
@@ -269,7 +257,7 @@ export async function requestDetailChangeFn(input: {
 
   const parsed: Array<Omit<DetailChange, "subject">> = [];
   for (const e of data.edits) {
-    const value = DETAIL_SCHEMAS[e.kind].safeParse(e.value);
+    const value = DETAIL_SCHEMAS[e.kind].safeParse(JSON.parse(e.value));
     if (!value.success) return fail(value.error.issues[0].message);
     const before = liveValue(e.kind, e.id, live);
     if (canonical(before) === canonical(value.data)) continue;

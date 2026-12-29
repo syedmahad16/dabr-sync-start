@@ -247,3 +247,12 @@ export const DETAIL_LABELS: Record<DetailKind, string> = {
   location_services: "services offered",
   settings: "settings",
 };
+
+/** The text of a value, with keys in a fixed order, so equal values match. */
+export function canonical(v: unknown): string {
+  return JSON.stringify(v, (_, x: unknown) =>
+    x && typeof x === "object" && !Array.isArray(x)
+      ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b)))
+      : x,
+  );
+}

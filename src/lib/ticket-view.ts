@@ -76,6 +76,8 @@ export function changeLines(
   for (const c of changes) if (c.kind === "service" && !names.has(c.id)) names.set(c.id, c.subject);
   return changes.map((c) => {
     const diff = describeChange(c.kind, c.before, c.after, names);
+    // Something new: leave out the boxes they didn't fill in.
+    if (c.before === null) diff.after = diff.after.filter((l) => !l.endsWith(": —"));
     const label = DETAIL_LABELS[c.kind];
     return {
       key: `${c.kind}:${c.id}`,

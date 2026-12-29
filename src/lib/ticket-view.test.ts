@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { clientThread, clientTicket, type EventRow, type TicketRow } from "./ticket-view";
+import {
+  changeLines,
+  clientThread,
+  clientTicket,
+  type EventRow,
+  type TicketRow,
+} from "./ticket-view";
 
 const row: TicketRow = {
   id: "t1",
@@ -94,4 +100,21 @@ describe("what a client gets about a request", () => {
     expect(clientTicket({ ...row, status: "queued" }).canReorder).toBe(false);
     expect(clientTicket({ ...row, status: "queued", started: false }).canReorder).toBe(true);
   });
+});
+
+it("shows only what was filled in for a new service", () => {
+  const [c] = changeLines(
+    [
+      {
+        kind: "service",
+        id: "s1",
+        subject: "Beard trim",
+        before: null,
+        after: { name: "Beard trim", description: null, price_note: "$20", active: true },
+      },
+    ],
+    new Map(),
+  );
+  expect(c.title).toBe("Beard trim: new service");
+  expect(c.after).toEqual(["Name: Beard trim", "Price note: $20"]);
 });
