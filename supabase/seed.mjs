@@ -2,21 +2,6 @@ import { createClient } from '@supabase/supabase-js'
 import fs from 'node:fs'
 import path from 'node:path'
 
-// Load .env manually
-const envPath = path.resolve(process.cwd(), '.env')
-const envContent = fs.readFileSync(envPath, 'utf8')
-const env = Object.fromEntries(
-  envContent
-    .split('\n')
-    .filter((l) => l.trim() && !l.startsWith('#'))
-    .map((l) => {
-      const idx = l.indexOf('=')
-      return [l.slice(0, idx).trim(), l.slice(idx + 1).trim()]
-    }),
-)
-
-const supabase = createClient(env.VITE_SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY)
-
 const checks = [
   { check_key: 'same_number', label: 'AI and fallback differ', what_it_checks: 'AI number and human fallback are not the same', pass_criteria: 'Both provided and differ', warn_criteria: 'One missing', fail_criteria: 'Identical', fail_message: 'The AI number and the human fallback are the same. Calls will loop. Please provide a different fallback number.', fixed_by: 'client', module: 'voice_ai', gate: 'access_compliance', priority: 'V1' },
   { check_key: 'privacy_page_live', label: 'Privacy/Terms live', what_it_checks: 'Both URLs return HTTP 200 and contain policy-like content', pass_criteria: 'Both resolve with relevant content', warn_criteria: 'One resolves or content ambiguous', fail_criteria: 'Neither resolves', fail_message: "Your Privacy and Terms pages aren't loading. A2P requires these to be live. We checked: [url]", fixed_by: 'client', module: 'a2p', gate: 'access_compliance', priority: 'V1' },
@@ -39,7 +24,7 @@ const requirementTemplates = [
   { template_key: 'core.fees_ack', module: 'core', title: 'Acknowledge usage billing and third-party fees', type: 'approval', owner: 'client', condition: 'always', checks: [], gate: 'access_compliance', blocks: null, due_days: 3, status: 'new' },
   { template_key: 'core.change_policy', module: 'core', title: 'Acknowledge change-request policy', type: 'approval', owner: 'client', condition: 'always', checks: [], gate: 'access_compliance', blocks: null, due_days: 3, status: 'new' },
   { template_key: 'core.build_brief', module: 'core', title: 'Generate build brief from verified facts', type: 'verification', owner: 'Mahad', condition: 'always', checks: [], gate: 'build', blocks: null, due_days: 0, status: 'new' },
-  { template_key: 'a2p.registration_data', module: 'a2p', title: 'All A2P registration data (legal name + EIN + entity type + address + auth rep + use cases + opt-in details)', type: 'info', owner: 'client', condition: 'module=a2p', checks: [], gate: 'access_compliance', blocks: 'sms', due_days: 3, status: 'extracted' },
+  { template_key: 'a2p.registration_data', module: 'a2p', title: 'Business details for text-message (A2P) registration', type: 'info', owner: 'client', condition: 'module=a2p', checks: [], gate: 'access_compliance', blocks: 'sms', due_days: 3, status: 'extracted' },
   { template_key: 'a2p.dba_confirmed', module: 'a2p', title: 'Confirm brand name vs legal name', type: 'decision', owner: 'client', condition: 'module=a2p', checks: ['dba_declared'], gate: 'access_compliance', blocks: 'sms', due_days: 3, status: 'extracted' },
   { template_key: 'a2p.policy_pages_live', module: 'a2p', title: 'Privacy and Terms pages live on client domain', type: 'verification', owner: 'client', condition: 'module=a2p', checks: ['privacy_page_live'], gate: 'access_compliance', blocks: 'sms', due_days: 5, status: 'extracted' },
   { template_key: 'a2p.consent_checkbox', module: 'a2p', title: 'SMS consent checkbox on every form', type: 'verification', owner: 'Mahad', condition: 'module=a2p', checks: ['consent_language_present'], gate: 'build', blocks: 'sms', due_days: 0, status: 'gap' },
@@ -94,9 +79,59 @@ const requirementTemplates = [
   { template_key: 'payments.connect', module: 'ghl_buildout', title: 'Connect your payment account to GHL', type: 'access', owner: 'client', condition: 'payments_provider exists', checks: ['access_test_manual'], gate: 'access_compliance', blocks: 'payments', due_days: 5, status: 'new' },
   { template_key: 'payments.setup', module: 'ghl_buildout', title: 'Products, deposits and refund policy', type: 'info', owner: 'client', condition: 'payments_provider exists', checks: [], gate: 'kickoff', blocks: 'payments', due_days: 5, status: 'new' },
   { template_key: 'web.pages_redirects', module: 'website', title: 'Pages to keep, redirects and tracking', type: 'info', owner: 'client', condition: 'module=website', checks: [], gate: 'kickoff', blocks: 'website', due_days: 4, status: 'new' },
+  // AI text assistant (also in supabase/migrations/005_ai_text_assistant.sql)
+  { template_key: 'chat.channels', module: 'ai_chat', title: 'Where the AI text assistant should reply', type: 'info', owner: 'client', condition: 'module=ai_chat', checks: [], gate: 'kickoff', blocks: 'chat', due_days: 3, status: 'new' },
+  { template_key: 'chat.knowledge_base', module: 'ai_chat', title: 'What the AI text assistant should know (services, prices, offers, FAQs)', type: 'info', owner: 'client', condition: 'module=ai_chat', checks: [], gate: 'kickoff', blocks: 'chat', due_days: 5, status: 'new' },
+  { template_key: 'chat.hours_and_handoff', module: 'ai_chat', title: 'Opening hours, and when the AI hands a conversation to your team', type: 'info', owner: 'client', condition: 'module=ai_chat', checks: [], gate: 'kickoff', blocks: 'chat', due_days: 3, status: 'new' },
+  { template_key: 'chat.reply_approval', module: 'ai_chat', title: "Approve the AI text assistant's replies", type: 'approval', owner: 'client', condition: 'module=ai_chat', checks: [], gate: 'testing', blocks: 'chat', due_days: 5, status: 'new' },
+  { template_key: 'chat.test_conversations', module: 'ai_chat', title: 'Test conversations passed (SMS, web chat, DMs as sold)', type: 'verification', owner: 'Mahad', condition: 'module=ai_chat', checks: [], gate: 'testing', blocks: 'chat', due_days: 0, status: 'new' },
 ]
 
+// Loaded only when writing to a database, so `--sql` needs no keys.
+function connect() {
+  const envPath = path.resolve(process.cwd(), '.env')
+  const envContent = fs.readFileSync(envPath, 'utf8')
+  const env = Object.fromEntries(
+    envContent
+      .split('\n')
+      .filter((l) => l.trim() && !l.startsWith('#'))
+      .map((l) => {
+        const idx = l.indexOf('=')
+        return [l.slice(0, idx).trim(), l.slice(idx + 1).trim()]
+      }),
+  )
+  return createClient(env.VITE_SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY)
+}
+
+// `node supabase/seed.mjs --sql` prints the same rows as SQL (saved as seed.sql).
+function toSql() {
+  const literal = (v) => {
+    if (v === null || v === undefined) return 'null'
+    if (typeof v === 'number') return String(v)
+    if (Array.isArray(v)) return v.length ? `array[${v.map(literal).join(', ')}]::text[]` : `'{}'::text[]`
+    return `'${String(v).replaceAll("'", "''")}'`
+  }
+  const upsert = (table, key, rows) => {
+    const cols = Object.keys(rows[0])
+    const values = rows.map((row) => `  (${cols.map((c) => literal(row[c])).join(', ')})`)
+    const updates = cols.filter((c) => c !== key).map((c) => `  ${c} = excluded.${c}`)
+    return `insert into public.${table}\n  (${cols.join(', ')})\nvalues\n${values.join(',\n')}\non conflict (${key}) do update set\n${updates.join(',\n')};\n`
+  }
+  return [
+    '-- Generated from seed.mjs. Do not edit by hand. To regenerate:',
+    '--   node supabase/seed.mjs --sql > supabase/seed.sql',
+    '-- Safe to run more than once: existing rows are updated, never duplicated.',
+    '',
+    'begin;',
+    '',
+    upsert('checks', 'check_key', checks),
+    upsert('requirement_templates', 'template_key', requirementTemplates),
+    'commit;',
+  ].join('\n')
+}
+
 async function seed() {
+  const supabase = connect()
   console.log('Seeding checks...')
   const { error: checksErr } = await supabase.from('checks').upsert(checks, { onConflict: 'check_key' })
   if (checksErr) throw checksErr
@@ -108,7 +143,11 @@ async function seed() {
   console.log(`Seeded ${requirementTemplates.length} requirement templates.`)
 }
 
-seed().catch((err) => {
-  console.error('Seed failed:', err)
-  process.exit(1)
-})
+if (process.argv.includes('--sql')) {
+  console.log(toSql())
+} else {
+  seed().catch((err) => {
+    console.error('Seed failed:', err)
+    process.exit(1)
+  })
+}
