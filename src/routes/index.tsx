@@ -48,8 +48,10 @@ import { cn } from "@/lib/utils";
 import { getAdminBoardDataFn } from "@/functions/checks";
 import { computeProgress, GATE_LABELS, isActionable, type GateKey } from "@/lib/domain";
 import { groupBy, type ProjectRow, type RequirementRow } from "@/lib/types";
+import { staffPage } from "@/lib/page-access";
 
 export const Route = createFileRoute("/")({
+  beforeLoad: staffPage,
   component: DashboardPage,
 });
 

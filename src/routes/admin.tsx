@@ -71,8 +71,10 @@ import {
 } from "@/functions/extract";
 import { createProjectAndGenerateRequirementsFn } from "@/functions/projects";
 import { planQuestionsFn, type PlanQuestionsResult } from "@/functions/question-planner";
+import { staffPage } from "@/lib/page-access";
 
 export const Route = createFileRoute("/admin")({
+  beforeLoad: staffPage,
   component: NewOnboardingPage,
 });
 

@@ -17,8 +17,10 @@ import {
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
-import { BrandMark } from "@/components/app/app-shell";
+import { ClientShell } from "@/components/app/client-shell";
 import { askClientHelp, ClientHelp } from "@/components/app/client-help";
+import type { PortalStep } from "@/lib/portal-view";
+import { signedInPage } from "@/lib/page-access";
 import { clientContent, clientText } from "@/lib/client-brand";
 import { EmptyState, ErrorBlock, LoadingBlock, ProgressRing } from "@/components/app/bits";
 import { Button } from "@/components/ui/button";
@@ -27,14 +29,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { getProjectPortalDataFn, submitRequirementFn } from "@/functions/projects";
-import {
-  computeProgress,
-  FEATURE_LABELS,
-  GATE_LABELS,
-  gateIndex,
-  isActionable,
-  type GateKey,
-} from "@/lib/domain";
+import { FEATURE_LABELS, GATE_LABELS, gateIndex, type GateKey } from "@/lib/domain";
 import {
   fillSteps,
   getRequirementContent,
@@ -42,15 +37,10 @@ import {
   validateField,
   type RequirementField,
 } from "@/lib/requirement-content";
-import {
-  isStuck,
-  latestBy,
-  type EvidenceRow,
-  type ProjectRow,
-  type RequirementRow,
-} from "@/lib/types";
+import { isStuck, latestBy, type EvidenceRow } from "@/lib/types";
 
 export const Route = createFileRoute("/portal/$projectId")({
+  beforeLoad: signedInPage,
   component: ClientPortalPage,
 });
 
@@ -60,7 +50,7 @@ const OPEN = new Set(["requested", "not_started", "rejected"]);
  * Rulebook approvals of built work (script, copy, design...) need something to
  * look at. Until DABR shares it (requirement description), they wait on us.
  */
-function awaitingOurDraft(r: RequirementRow): boolean {
+function awaitingOurDraft(r: PortalStep): boolean {
   return (
     r.type === "approval" &&
     Boolean(r.template_key) &&
@@ -70,7 +60,7 @@ function awaitingOurDraft(r: RequirementRow): boolean {
 }
 
 /** Pre-fills an answer from what we already know, so the client only checks it. */
-function prefillFor(req: RequirementRow, facts: Map<string, string>): Record<string, string> {
+function prefillFor(req: PortalStep, facts: Map<string, string>): Record<string, string> {
   const name = (facts.get("core.contact_name") ?? "")
     .replace(/^(dr|mr|mrs|ms|miss|mx|prof)\.?\s+/i, "")
     .trim()
@@ -151,8 +141,7 @@ function ClientPortalPage() {
 
   const view = useMemo(() => {
     if (!query.data?.project) return null;
-    const reqs = query.data.requirements as RequirementRow[];
-    const progress = computeProgress(reqs);
+    const reqs = query.data.requirements;
     const client = reqs.filter((r) => r.owner === "client");
     // Within a stage: core basics first, then questions/decisions (e.g. "which
     // registrar?") before the access they lead to, then files, then access.
@@ -173,7 +162,7 @@ function ClientPortalPage() {
       "domain",
       "ghl_buildout",
     ];
-    const sortKey = (r: RequirementRow) =>
+    const sortKey = (r: PortalStep) =>
       (r.status === "rejected" ? 0 : 1) * 10_000 +
       gateIndex(r.gate) * 1_000 +
       (r.module === "core" ? 0 : (TYPE_RANK[r.type] ?? 4)) * 100 +
@@ -183,7 +172,7 @@ function ClientPortalPage() {
       .filter((r) => OPEN.has(r.status) && !awaitingOurDraft(r))
       .sort((a, b) => sortKey(a) - sortKey(b));
     const preparing = client.filter((r) => OPEN.has(r.status) && awaitingOurDraft(r));
-    const comingUp: RequirementRow[] = [];
+    const comingUp: PortalStep[] = [];
     const facts = new Map(
       ((query.data.facts ?? []) as Array<{ fact_key: string; value: string }>).map((f) => [
         f.fact_key,
@@ -202,22 +191,15 @@ function ClientPortalPage() {
       for (const [k, v] of Object.entries(ev.payload?.fields ?? {}))
         if (typeof v === "string" && v.trim()) answers.set(k, v);
     }
-    const askedForHelp = (r: RequirementRow) => isStuck(evidence.get(r.id));
+    const askedForHelp = (r: PortalStep) => isStuck(evidence.get(r.id));
     const submitted = client.filter((r) => r.status === "submitted");
     // "I can't do this yet" answers are waiting on DABR to help, not under review.
     const helping = submitted.filter(askedForHelp);
     const inReview = submitted.filter((r) => !askedForHelp(r));
     const done = client.filter((r) => r.status === "verified" || r.status === "waived");
-    const waitingOnUs = reqs.filter(
-      (r) =>
-        r.owner === "internal" &&
-        r.type === "external_wait" &&
-        OPEN.has(r.status) &&
-        isActionable(r, progress),
-    );
     return {
-      project: query.data.project as ProjectRow,
-      progress,
+      project: query.data.project,
+      features: query.data.features,
       clientTotal: client.length,
       todo,
       preparing,
@@ -227,7 +209,7 @@ function ClientPortalPage() {
       facts,
       answers,
       done,
-      waitingOnUs,
+      waitingOnUs: query.data.waiting,
       evidence,
     };
   }, [query.data]);
@@ -290,9 +272,9 @@ function ClientPortalPage() {
             </p>
           </div>
         </div>
-        {view.progress.features.length > 0 && (
+        {view.features.length > 0 && (
           <div className="relative mt-6 flex flex-wrap gap-2 border-t pt-4">
-            {view.progress.features.map((f) => (
+            {view.features.map((f) => (
               <span
                 key={f.feature}
                 className={cn(
@@ -509,19 +491,8 @@ function ClientPortalPage() {
 }
 
 function PortalFrame({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="min-h-screen">
-      <header className="border-b bg-card/80 backdrop-blur">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-3 sm:px-6">
-          <BrandMark />
-          <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-            <ShieldCheck className="h-4 w-4 text-success" /> We never ask for passwords
-          </span>
-        </div>
-      </header>
-      <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6">{children}</main>
-    </div>
-  );
+  const { me } = Route.useRouteContext();
+  return <ClientShell me={me}>{children}</ClientShell>;
 }
 
 function StepGroup({
@@ -553,7 +524,7 @@ function StepForm({
   answers,
   onDone,
 }: {
-  req: RequirementRow;
+  req: PortalStep;
   projectId: string;
   previous?: EvidenceRow;
   remaining: number;

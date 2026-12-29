@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { staffOnly } from "@/functions/guards";
 import type {
   CreateProjectFromFactsInput,
   ProjectIdsInput,
@@ -12,6 +13,7 @@ export type { CreateProjectFromFactsInput, ProjectIdsInput, SubmitRequirementInp
  * is loaded inside the handler only, so no server code reaches the browser.
  */
 export const createProjectAndGenerateRequirementsFn = createServerFn({ method: "POST" })
+  .middleware([staffOnly])
   .validator((input: CreateProjectFromFactsInput) => input)
   .handler(async ({ data }) => {
     const { createProjectAndGenerateRequirementsFn: run } = await import("@/server/projects");
@@ -21,11 +23,14 @@ export const createProjectAndGenerateRequirementsFn = createServerFn({ method: "
 export const getProjectPortalDataFn = createServerFn({ method: "GET" })
   .validator((projectId: string) => projectId)
   .handler(async ({ data }) => {
+    const { requireProjectAccess } = await import("@/server/auth");
+    await requireProjectAccess(data);
     const { getProjectPortalDataFn: run } = await import("@/server/projects");
     return run({ data });
   });
 
 export const getProjectDetailFn = createServerFn({ method: "GET" })
+  .middleware([staffOnly])
   .validator((projectId: string) => projectId)
   .handler(async ({ data }) => {
     const { getProjectDetailFn: run } = await import("@/server/projects");
@@ -35,11 +40,14 @@ export const getProjectDetailFn = createServerFn({ method: "GET" })
 export const submitRequirementFn = createServerFn({ method: "POST" })
   .validator((input: SubmitRequirementInput) => input)
   .handler(async ({ data }) => {
+    const { requireProjectAccess } = await import("@/server/auth");
+    await requireProjectAccess(data.projectId);
     const { submitRequirementFn: run } = await import("@/server/projects");
     return run({ data });
   });
 
 export const archiveProjectsFn = createServerFn({ method: "POST" })
+  .middleware([staffOnly])
   .validator((input: ProjectIdsInput) => input)
   .handler(async ({ data }) => {
     const { archiveProjectsFn: run } = await import("@/server/projects");
@@ -47,6 +55,7 @@ export const archiveProjectsFn = createServerFn({ method: "POST" })
   });
 
 export const restoreProjectsFn = createServerFn({ method: "POST" })
+  .middleware([staffOnly])
   .validator((input: ProjectIdsInput) => input)
   .handler(async ({ data }) => {
     const { restoreProjectsFn: run } = await import("@/server/projects");

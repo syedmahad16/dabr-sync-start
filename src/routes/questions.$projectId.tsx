@@ -10,6 +10,7 @@ import { GATE_LABELS, GATE_ORDER, MODULE_LABELS, type GateKey } from "@/lib/doma
 import { buildExport, questionsToCsv, type ExportQuestion } from "@/lib/questions-export";
 import { latestBy, type EvidenceRow, type ProjectRow, type RequirementRow } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { staffPage } from "@/lib/page-access";
 
 /**
  * Admin-only export of every question the client is asked: on its own (to
@@ -17,6 +18,7 @@ import { cn } from "@/lib/utils";
  * Print / save as PDF, or download a CSV for a spreadsheet.
  */
 export const Route = createFileRoute("/questions/$projectId")({
+  beforeLoad: staffPage,
   validateSearch: (search: Record<string, unknown>): { answers?: boolean } => ({
     answers: search.answers === true || search.answers === "true" || search.answers === 1,
   }),

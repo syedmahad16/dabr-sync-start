@@ -12,7 +12,12 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as BoardRouteImport } from './routes/board'
+import { Route as ClientsRouteImport } from './routes/clients'
+import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
+import { Route as HomeRouteImport } from './routes/home'
+import { Route as InviteRouteImport } from './routes/invite'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as UsageRouteImport } from './routes/usage'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as BriefProjectIdRouteImport } from './routes/brief.$projectId'
@@ -35,9 +40,34 @@ const BoardRoute = BoardRouteImport.update({
   path: '/board',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ClientsRoute = ClientsRouteImport.update({
+  id: '/clients',
+  path: '/clients',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ForgotPasswordRoute = ForgotPasswordRouteImport.update({
+  id: '/forgot-password',
+  path: '/forgot-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const HomeRoute = HomeRouteImport.update({
+  id: '/home',
+  path: '/home',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const InviteRoute = InviteRouteImport.update({
+  id: '/invite',
+  path: '/invite',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ResetPasswordRoute = ResetPasswordRouteImport.update({
+  id: '/reset-password',
+  path: '/reset-password',
   getParentRoute: () => rootRouteImport,
 } as any)
 const UsageRoute = UsageRouteImport.update({
@@ -75,7 +105,12 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
   '/board': typeof BoardRoute
+  '/clients': typeof ClientsRoute
+  '/forgot-password': typeof ForgotPasswordRoute
+  '/home': typeof HomeRoute
+  '/invite': typeof InviteRoute
   '/login': typeof LoginRoute
+  '/reset-password': typeof ResetPasswordRoute
   '/usage': typeof UsageRoute
   '/api/health': typeof ApiHealthRoute
   '/brief/$projectId': typeof BriefProjectIdRoute
@@ -87,7 +122,12 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
   '/board': typeof BoardRoute
+  '/clients': typeof ClientsRoute
+  '/forgot-password': typeof ForgotPasswordRoute
+  '/home': typeof HomeRoute
+  '/invite': typeof InviteRoute
   '/login': typeof LoginRoute
+  '/reset-password': typeof ResetPasswordRoute
   '/usage': typeof UsageRoute
   '/api/health': typeof ApiHealthRoute
   '/brief/$projectId': typeof BriefProjectIdRoute
@@ -100,7 +140,12 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
   '/board': typeof BoardRoute
+  '/clients': typeof ClientsRoute
+  '/forgot-password': typeof ForgotPasswordRoute
+  '/home': typeof HomeRoute
+  '/invite': typeof InviteRoute
   '/login': typeof LoginRoute
+  '/reset-password': typeof ResetPasswordRoute
   '/usage': typeof UsageRoute
   '/api/health': typeof ApiHealthRoute
   '/brief/$projectId': typeof BriefProjectIdRoute
@@ -114,7 +159,12 @@ export interface FileRouteTypes {
     | '/'
     | '/admin'
     | '/board'
+    | '/clients'
+    | '/forgot-password'
+    | '/home'
+    | '/invite'
     | '/login'
+    | '/reset-password'
     | '/usage'
     | '/api/health'
     | '/brief/$projectId'
@@ -126,7 +176,12 @@ export interface FileRouteTypes {
     | '/'
     | '/admin'
     | '/board'
+    | '/clients'
+    | '/forgot-password'
+    | '/home'
+    | '/invite'
     | '/login'
+    | '/reset-password'
     | '/usage'
     | '/api/health'
     | '/brief/$projectId'
@@ -138,7 +193,12 @@ export interface FileRouteTypes {
     | '/'
     | '/admin'
     | '/board'
+    | '/clients'
+    | '/forgot-password'
+    | '/home'
+    | '/invite'
     | '/login'
+    | '/reset-password'
     | '/usage'
     | '/api/health'
     | '/brief/$projectId'
@@ -151,7 +211,12 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AdminRoute: typeof AdminRoute
   BoardRoute: typeof BoardRoute
+  ClientsRoute: typeof ClientsRoute
+  ForgotPasswordRoute: typeof ForgotPasswordRoute
+  HomeRoute: typeof HomeRoute
+  InviteRoute: typeof InviteRoute
   LoginRoute: typeof LoginRoute
+  ResetPasswordRoute: typeof ResetPasswordRoute
   UsageRoute: typeof UsageRoute
   ApiHealthRoute: typeof ApiHealthRoute
   BriefProjectIdRoute: typeof BriefProjectIdRoute
@@ -183,11 +248,46 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof BoardRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/clients': {
+      id: '/clients'
+      path: '/clients'
+      fullPath: '/clients'
+      preLoaderRoute: typeof ClientsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/forgot-password': {
+      id: '/forgot-password'
+      path: '/forgot-password'
+      fullPath: '/forgot-password'
+      preLoaderRoute: typeof ForgotPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/home': {
+      id: '/home'
+      path: '/home'
+      fullPath: '/home'
+      preLoaderRoute: typeof HomeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/invite': {
+      id: '/invite'
+      path: '/invite'
+      fullPath: '/invite'
+      preLoaderRoute: typeof InviteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/login': {
       id: '/login'
       path: '/login'
       fullPath: '/login'
       preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/reset-password': {
+      id: '/reset-password'
+      path: '/reset-password'
+      fullPath: '/reset-password'
+      preLoaderRoute: typeof ResetPasswordRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/usage': {
@@ -239,7 +339,12 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AdminRoute: AdminRoute,
   BoardRoute: BoardRoute,
+  ClientsRoute: ClientsRoute,
+  ForgotPasswordRoute: ForgotPasswordRoute,
+  HomeRoute: HomeRoute,
+  InviteRoute: InviteRoute,
   LoginRoute: LoginRoute,
+  ResetPasswordRoute: ResetPasswordRoute,
   UsageRoute: UsageRoute,
   ApiHealthRoute: ApiHealthRoute,
   BriefProjectIdRoute: BriefProjectIdRoute,

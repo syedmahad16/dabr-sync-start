@@ -13,6 +13,7 @@ import {
   Lock,
 } from "lucide-react";
 import { ArchiveProjectsDialog } from "@/components/app/archive-projects-dialog";
+import { ProjectClientAccess } from "@/components/app/client-access";
 import { RestoreProjectButton } from "@/components/app/restore-project-button";
 import { AppShell, PageHeader } from "@/components/app/app-shell";
 import {
@@ -47,8 +48,10 @@ import {
   type RequirementRow,
   type VerificationRow,
 } from "@/lib/types";
+import { staffPage } from "@/lib/page-access";
 
 export const Route = createFileRoute("/projects/$projectId")({
+  beforeLoad: staffPage,
   component: ProjectPage,
 });
 
@@ -263,6 +266,7 @@ function ProjectPage() {
             <TabsList>
               <TabsTrigger value="requirements">Requirements ({view.reqs.length})</TabsTrigger>
               <TabsTrigger value="facts">Facts ({view.facts.length})</TabsTrigger>
+              <TabsTrigger value="access">Client access</TabsTrigger>
               <TabsTrigger value="activity">Activity</TabsTrigger>
             </TabsList>
 
@@ -353,6 +357,10 @@ function ProjectPage() {
                   </div>
                 )}
               </Panel>
+            </TabsContent>
+
+            <TabsContent value="access" className="mt-5">
+              <ProjectClientAccess projectId={projectId} />
             </TabsContent>
 
             <TabsContent value="activity" className="mt-5">

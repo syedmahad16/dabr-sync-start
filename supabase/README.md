@@ -17,7 +17,8 @@ Wait for each to succeed before running the next.
 6. `migrations/005_ai_text_assistant.sql`
 7. `migrations/006_server_role_grants.sql`
 8. `migrations/007_archive_projects.sql`
-9. `seed.sql`
+9. `migrations/008_clients_staff_access.sql`
+10. `seed.sql`
 
 `schema.sql` alone is not enough. It is the original starting point and the
 migrations bring it up to date (for example, 005 allows the `ai_chat` module).
@@ -37,7 +38,7 @@ select
 
 Run only the migrations it hasn't had yet, in number order. Test database first,
 live database only after the task's checks pass. Run a migration **before**
-publishing the app version that needs it. Migrations 001 to 007 are safe
+publishing the app version that needs it. Migrations 001 to 008 are safe
 to run more than once.
 
 `seed.sql` is also safe to run again and never creates duplicates, but it resets
@@ -65,6 +66,29 @@ The server uses the first of each that is set:
 
 - URL: `DABR_SUPABASE_URL`, then `SUPABASE_URL`, then `VITE_SUPABASE_URL`
 - Key: `DABR_SUPABASE_SERVICE_ROLE_KEY`, then `SUPABASE_SERVICE_ROLE_KEY`
+- Sign-in key (anon / publishable): `DABR_SUPABASE_ANON_KEY`, then `VITE_SUPABASE_ANON_KEY`
+
+Optional: `APP_URL` (the app's public address) plus `RESEND_API_KEY` and `EMAIL_FROM`
+turn on emailed invites and password resets. Without them staff copy the links.
 
 In AI Studio use the `DABR_` names, because the platform fills in the plain
 `SUPABASE_` names itself. Never put a service role key behind a `VITE_` name.
+
+## First staff member
+
+Staff can only be added here, by hand. Nothing in the app can do it.
+
+1. In Supabase, open **Authentication > Users > Add user > Create new user**. Enter
+   the email and a password, and tick **Auto Confirm User**.
+2. In the SQL editor, run this with the same email:
+
+```sql
+insert into public.staff (user_id, name)
+select id, 'Mahad' from auth.users where email = 'you@example.com';
+```
+
+It must say one row was inserted. To remove someone, delete their row from
+`public.staff`; they lose access on their next click.
+
+Also turn **off** "Allow new users to sign up" under **Authentication > Sign In /
+Providers**: clients join by invite only.

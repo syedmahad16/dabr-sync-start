@@ -10,6 +10,8 @@ export type { ClientHelpChatInput };
 export const clientHelpChatFn = createServerFn({ method: "POST" })
   .validator((input: ClientHelpChatInput) => input)
   .handler(async ({ data }) => {
+    const { requireProjectAccess } = await import("@/server/auth");
+    await requireProjectAccess(data.projectId);
     const { clientHelpChatFn: run } = await import("@/server/client-help");
     return run({ data });
   });

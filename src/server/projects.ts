@@ -15,7 +15,8 @@ import {
   recomputeProjectGates,
 } from "@/server/db";
 import { runAutoChecks } from "@/server/auto-checks";
-import { clientField, clientText } from "@/lib/client-brand";
+import { buildPortalView } from "@/lib/portal-view";
+import type { EvidenceRow, ProjectRow, RequirementRow } from "@/lib/types";
 import { REQUIREMENT_CONTENT, type RequirementField } from "@/lib/requirement-content";
 import {
   coveredFromRequirements,
@@ -150,10 +151,17 @@ export async function createProjectAndGenerateRequirementsFn(input: {
   const supabase = getServiceSupabase();
   const warnings: string[] = [];
 
-  // 1. Create project
+  // 1. Create the client and its project
+  const { data: client, error: clientErr } = await supabase
+    .from("clients")
+    .insert({ name: data.projectName })
+    .select("id")
+    .single();
+  if (clientErr) throw clientErr;
   const { data: project, error: projErr } = await supabase
     .from("projects")
     .insert({
+      client_id: client.id,
       name: data.projectName,
       client_business_name: data.projectName,
       status: "onboarding",
@@ -161,7 +169,10 @@ export async function createProjectAndGenerateRequirementsFn(input: {
     })
     .select()
     .single();
-  if (projErr) throw projErr;
+  if (projErr) {
+    await supabase.from("clients").delete().eq("id", client.id); // don't leave an empty client
+    throw projErr;
+  }
   const projectId = project.id as string;
 
   // 2. Record which modules are in scope (incl. implied ones like a2p)
@@ -364,20 +375,13 @@ export async function getProjectPortalDataFn(input: { data: string }) {
   const projectId = projectIdSchema.parse(input.data);
   const supabase = getServiceSupabase();
 
-  const [
-    { data: project, error },
-    { data: requirements },
-    { data: gates },
-    { data: evidence },
-    { data: facts },
-  ] = await Promise.all([
+  const [project, requirements, evidence, facts] = await Promise.all([
     supabase.from("projects").select("*").eq("id", projectId).maybeSingle(),
     supabase
       .from("requirements")
       .select("*")
       .eq("project_id", projectId)
       .order("created_at", { ascending: true }),
-    supabase.from("gates").select("*").eq("project_id", projectId),
     supabase
       .from("evidence")
       .select("requirement_id, kind, payload, created_at")
@@ -391,38 +395,13 @@ export async function getProjectPortalDataFn(input: { data: string }) {
       .eq("status", "confirmed")
       .in("fact_key", PREFILL_FACT_KEYS),
   ]);
-  if (error) throw error;
-  // Archived: send nothing about the project to the client's browser.
-  if (project?.archived_at) {
-    return {
-      project: null,
-      archived: true,
-      requirements: [],
-      gates: [],
-      evidence: [],
-      facts: [],
-    };
-  }
-
-  // Clients never see "GHL": it's the Dabr Platform to them (incl. AI-written questions).
-  const forClient = (requirements ?? []).map((r) => ({
-    ...r,
-    title: clientText(r.title as string),
-    description: clientText(r.description as string | null),
-    rejection_reason: clientText(r.rejection_reason as string | null),
-    fields: Array.isArray(r.fields) ? (r.fields as RequirementField[]).map(clientField) : r.fields,
-  }));
-  return {
-    project,
-    archived: false,
-    requirements: forClient,
-    gates: gates ?? [],
-    evidence: evidence ?? [],
-    facts: (facts ?? []).map((f) => ({
-      fact_key: String(f.fact_key),
-      value: typeof f.value === "string" ? f.value : JSON.stringify(f.value ?? ""),
-    })),
-  };
+  for (const r of [project, requirements, evidence, facts]) if (r.error) throw r.error;
+  return buildPortalView(
+    project.data as ProjectRow | null,
+    (requirements.data ?? []) as RequirementRow[],
+    (evidence.data ?? []) as EvidenceRow[],
+    (facts.data ?? []) as Array<{ fact_key: string; value: unknown }>,
+  );
 }
 
 export async function getProjectDetailFn(input: { data: string }) {
