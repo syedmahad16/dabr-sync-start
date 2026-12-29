@@ -23,6 +23,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Chip, StatusBadge, timeAgo } from "@/components/app/bits";
+import { StepDetailsDialog } from "@/components/app/step-details-dialog";
 import { ReasonDialog } from "@/components/app/reason-dialog";
 import {
   FEATURE_LABELS,
@@ -36,6 +37,8 @@ import { getRequirementContent, parseGroup } from "@/lib/requirement-content";
 import { reviewHints } from "@/lib/review-hints";
 import { CHECKS_CATALOG } from "@/data/checks";
 import { isStuck, type EvidenceRow, type RequirementRow, type VerificationRow } from "@/lib/types";
+import { getStepDetailsFn, type StepDetails } from "@/functions/business-details";
+import { sharesDetails } from "@/lib/shared-details";
 import { setRequirementBriefFn, verifyRequirementFn } from "@/functions/checks";
 
 const CHECK_LABELS = new Map(CHECKS_CATALOG.map((c) => [c.check_key, c.label]));
@@ -267,6 +270,7 @@ export function RequirementCard({
     !req.template_key!.startsWith("core.") &&
     !(req.status === "verified" || req.status === "waived");
   const [busy, setBusy] = useState<string | null>(null);
+  const [details, setDetails] = useState<StepDetails | null>(null);
   const done = req.status === "verified" || req.status === "waived";
   const submitted = req.owner === "client" && req.status === "submitted";
   const needsHelp = submitted && isStuck(evidence);
@@ -307,6 +311,26 @@ export function RequirementCard({
     } finally {
       setBusy(null);
     }
+  }
+
+  /** Steps with hours, services or locations first show what will be saved. */
+  async function verify() {
+    if (!evidence || isStuck(evidence) || !sharesDetails(req.template_key))
+      return void act("verify");
+    setBusy("verify");
+    let found: StepDetails | null;
+    try {
+      found = await getStepDetailsFn({
+        data: { projectId: req.project_id, requirementId: req.id },
+      });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't read the business details");
+      setBusy(null);
+      return;
+    }
+    setBusy(null);
+    if (found) setDetails(found);
+    else void act("verify");
   }
 
   return (
@@ -390,7 +414,7 @@ export function RequirementCard({
               ) : (
                 <Button
                   size="sm"
-                  onClick={() => act("verify")}
+                  onClick={verify}
                   disabled={Boolean(busy)}
                   variant={
                     req.status === "submitted" || req.owner === "internal" ? "default" : "outline"
@@ -473,6 +497,18 @@ export function RequirementCard({
             // act() shows the error; throwing keeps the dialog and its text open.
             if (!(await act(dialog === "waive" ? "waive" : "reject", reason)))
               throw new Error("Not saved");
+          }}
+        />
+      )}
+
+      {details && (
+        <StepDetailsDialog
+          title={req.title}
+          details={details}
+          onClose={() => setDetails(null)}
+          onSaved={async () => {
+            setDetails(null);
+            await act("verify");
           }}
         />
       )}

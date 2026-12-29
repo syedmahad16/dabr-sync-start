@@ -1,8 +1,7 @@
 import { createMiddleware } from "@tanstack/react-start";
 
-/** Refuses anyone who isn't DABR staff before the function does anything. */
+/** Refuses anyone who isn't DABR staff, and tells the function who is asking. */
 export const staffOnly = createMiddleware({ type: "function" }).server(async ({ next }) => {
   const { requireStaff } = await import("@/server/auth");
-  await requireStaff();
-  return next();
+  return next({ context: { staff: await requireStaff() } });
 });

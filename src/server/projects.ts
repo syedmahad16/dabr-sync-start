@@ -14,6 +14,7 @@ import {
   NOT_AVAILABLE_MESSAGE,
   recomputeProjectGates,
 } from "@/server/db";
+import { detailsForPortal } from "@/server/business-details";
 import { runAutoChecks } from "@/server/auto-checks";
 import { buildPortalView } from "@/lib/portal-view";
 import type { EvidenceRow, ProjectRow, RequirementRow } from "@/lib/types";
@@ -396,11 +397,15 @@ export async function getProjectPortalDataFn(input: { data: string }) {
       .in("fact_key", PREFILL_FACT_KEYS),
   ]);
   for (const r of [project, requirements, evidence, facts]) if (r.error) throw r.error;
+  // An archived project gives nothing away, so there's nothing to look up.
+  const open = project.data && !project.data.archived_at;
+  const details = await detailsForPortal(open ? (project.data.client_id as string | null) : null);
   return buildPortalView(
     project.data as ProjectRow | null,
     (requirements.data ?? []) as RequirementRow[],
     (evidence.data ?? []) as EvidenceRow[],
     (facts.data ?? []) as Array<{ fact_key: string; value: unknown }>,
+    details,
   );
 }
 

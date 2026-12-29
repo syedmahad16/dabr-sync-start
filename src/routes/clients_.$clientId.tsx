@@ -1,0 +1,188 @@
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo } from "react";
+import { ArrowLeft, ArrowRight } from "lucide-react";
+import { AppShell, PageHeader } from "@/components/app/app-shell";
+import {
+  Chip,
+  ErrorBlock,
+  FeatureChips,
+  LoadingBlock,
+  Panel,
+  ProgressRing,
+} from "@/components/app/bits";
+import { BusinessDetails } from "@/components/app/business-details";
+import { ClientActivity } from "@/components/app/client-activity";
+import { ClientAccessPanel } from "@/components/app/client-access";
+import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { listClientsFn } from "@/functions/auth";
+import { getClientRecordFn } from "@/functions/business-details";
+import { computeProgress, GATE_LABELS } from "@/lib/domain";
+import { staffPage } from "@/lib/page-access";
+
+const TABS = ["overview", "details", "onboarding", "activity"] as const;
+type TabKey = (typeof TABS)[number];
+
+export const Route = createFileRoute("/clients_/$clientId")({
+  validateSearch: (s: Record<string, unknown>): { tab?: TabKey } =>
+    TABS.includes(s.tab as TabKey) ? { tab: s.tab as TabKey } : {},
+  beforeLoad: staffPage,
+  component: ClientPage,
+});
+
+function ClientPage() {
+  const { clientId } = Route.useParams();
+  const { tab = "overview" } = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const queryClient = useQueryClient();
+  const query = useQuery({
+    queryKey: ["client-record", clientId],
+    queryFn: () => getClientRecordFn({ data: { clientId } }),
+  });
+  const access = useQuery({ queryKey: ["clients"], queryFn: () => listClientsFn({ data: {} }) });
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ["client-record", clientId] });
+  const record = query.data;
+  const serviceNames = useMemo(
+    () => new Map((record?.services ?? []).map((s) => [s.id, s.name])),
+    [record],
+  );
+  const people = access.data?.clients.find((c) => c.id === clientId);
+  const projects = (record?.projects ?? []).map((p) => ({
+    ...p,
+    progress: computeProgress(p.requirements),
+  }));
+
+  return (
+    <AppShell>
+      <Link
+        to="/clients"
+        className="mb-4 inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
+      >
+        <ArrowLeft className="h-3.5 w-3.5" /> All clients
+      </Link>
+      {query.isLoading && <LoadingBlock label="Loading client…" />}
+      {query.error && <ErrorBlock error={query.error} onRetry={() => query.refetch()} />}
+      {record === null && <ErrorBlock error={new Error("Client not found.")} />}
+      {record && (
+        <>
+          <PageHeader eyebrow="Client" title={record.client.name} />
+          <Tabs
+            value={tab}
+            onValueChange={(v) => navigate({ search: { tab: v as TabKey }, replace: true })}
+          >
+            <TabsList className="h-auto flex-wrap justify-start">
+              <TabsTrigger value="overview">Overview</TabsTrigger>
+              <TabsTrigger value="details">Business details</TabsTrigger>
+              <TabsTrigger value="onboarding">Onboarding ({projects.length})</TabsTrigger>
+              <TabsTrigger value="activity">Activity</TabsTrigger>
+            </TabsList>
+
+            <TabsContent value="overview" className="mt-5 space-y-5">
+              <div className="grid gap-5 md:grid-cols-2">
+                <Panel title="Business details">
+                  <p className="text-sm">
+                    {record.locations.filter((l) => l.active).length} location
+                    {record.locations.filter((l) => l.active).length === 1 ? "" : "s"} ·{" "}
+                    {record.services.filter((s) => s.active).length} service
+                    {record.services.filter((s) => s.active).length === 1 ? "" : "s"}
+                  </p>
+                  {record.locations.some((l) => l.active && !l.hours) && (
+                    <p className="mt-1 text-sm text-warning">
+                      Hours missing for{" "}
+                      {record.locations
+                        .filter((l) => l.active && !l.hours)
+                        .map((l) => l.name)
+                        .join(", ")}
+                    </p>
+                  )}
+                  <Button asChild size="sm" variant="outline" className="mt-3">
+                    <Link to="/clients/$clientId" params={{ clientId }} search={{ tab: "details" }}>
+                      Open <ArrowRight />
+                    </Link>
+                  </Button>
+                </Panel>
+                <Panel title="Onboarding">
+                  {projects.filter((p) => !p.archived).length === 0 ? (
+                    <p className="text-sm text-muted-foreground">Nothing in progress.</p>
+                  ) : (
+                    projects
+                      .filter((p) => !p.archived)
+                      .map((p) => (
+                        <p key={p.id} className="text-sm">
+                          <Link
+                            to="/projects/$projectId"
+                            params={{ projectId: p.id }}
+                            className="font-medium text-primary hover:underline"
+                          >
+                            {p.name}
+                          </Link>{" "}
+                          · {p.progress.cleared} of {p.progress.total} cleared
+                        </p>
+                      ))
+                  )}
+                </Panel>
+              </div>
+              <Panel title="People" description="Who can open this client's portal.">
+                {people ? (
+                  <ClientAccessPanel
+                    client={people}
+                    emailConfigured={access.data?.emailConfigured ?? false}
+                  />
+                ) : access.error ? (
+                  <ErrorBlock error={access.error} onRetry={() => access.refetch()} />
+                ) : (
+                  <LoadingBlock />
+                )}
+              </Panel>
+            </TabsContent>
+
+            <TabsContent value="details" className="mt-5">
+              <BusinessDetails record={record} onSaved={refresh} />
+            </TabsContent>
+
+            <TabsContent value="onboarding" className="mt-5">
+              <Panel bodyClassName="p-0">
+                <ul className="divide-y">
+                  {projects.map((p) => (
+                    <li key={p.id} className="flex flex-wrap items-center gap-4 px-5 py-3.5">
+                      <ProgressRing
+                        value={p.progress.total ? (p.progress.cleared / p.progress.total) * 100 : 0}
+                        size={44}
+                        stroke={5}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <Link
+                          to="/projects/$projectId"
+                          params={{ projectId: p.id }}
+                          className="text-sm font-semibold hover:text-primary"
+                        >
+                          {p.name}
+                        </Link>{" "}
+                        {p.archived && <Chip>Archived</Chip>}
+                        <p className="text-xs text-muted-foreground">
+                          {p.progress.allClear
+                            ? "Ready for go-live"
+                            : `${GATE_LABELS[p.progress.currentGate]} · ${p.progress.cleared} of ${p.progress.total} cleared`}
+                        </p>
+                      </div>
+                      <FeatureChips features={p.progress.features} />
+                    </li>
+                  ))}
+                </ul>
+              </Panel>
+            </TabsContent>
+
+            <TabsContent value="activity" className="mt-5">
+              <ClientActivity
+                items={record.activity}
+                serviceNames={serviceNames}
+                onChanged={refresh}
+              />
+            </TabsContent>
+          </Tabs>
+        </>
+      )}
+    </AppShell>
+  );
+}
