@@ -145,6 +145,9 @@ async function seed() {
 
 if (process.argv.includes('--sql')) {
   console.log(toSql())
+} else if (process.argv.includes('--json')) {
+  // Used by the automatic tests, so they check the real steps.
+  console.log(JSON.stringify({ checks, requirementTemplates }))
 } else {
   seed().catch((err) => {
     console.error('Seed failed:', err)
