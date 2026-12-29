@@ -33,7 +33,7 @@ import {
   type GateKey,
   type RequirementType,
 } from "@/lib/domain";
-import { getRequirementContent, parseGroup } from "@/lib/requirement-content";
+import { displayValue, getRequirementContent, parseGroup } from "@/lib/requirement-content";
 import { reviewHints } from "@/lib/review-hints";
 import { CHECKS_CATALOG } from "@/data/checks";
 import { isStuck, type EvidenceRow, type RequirementRow, type VerificationRow } from "@/lib/types";
@@ -156,7 +156,7 @@ export function EvidenceView({
                               <span className="font-normal text-muted-foreground">
                                 {sf.label}:{" "}
                               </span>
-                              <LinkOrText v={row[sf.key]} />
+                              <LinkOrText v={displayValue(sf, row[sf.key])} />
                             </div>
                           ) : null,
                         )}
@@ -164,7 +164,7 @@ export function EvidenceView({
                     ))}
                   </div>
                 ) : (
-                  <LinkOrText v={v} />
+                  <LinkOrText v={displayValue(fieldFor(k), v)} />
                 )}
               </dd>
             </div>

@@ -96,3 +96,28 @@ describe("conditions", () => {
     expect(owner(["voice_ai", "website"])).toBe("internal");
   });
 });
+
+describe("nothing is asked twice", () => {
+  it("new projects get the shared steps, not the older ones that repeated them", () => {
+    const { keys, included } = plan(["voice_ai", "ai_chat"]);
+    expect(keys).toEqual(
+      expect.arrayContaining(["biz.services", "biz.locations", "biz.languages"]),
+    );
+    for (const old of [
+      "voice.business_hours",
+      "voice.knowledge_base",
+      "chat.hours_and_handoff",
+      "chat.knowledge_base",
+    ])
+      expect(keys).not.toContain(old);
+    expect(included.find((r) => r.template_key === "biz.services")?.blocks).toBe("voice");
+  });
+
+  it("a website-only client isn't asked about the AI", () => {
+    expect(plan(["website"]).keys.filter((k) => /^(biz|voice|chat)\./.test(k))).toEqual([]);
+  });
+
+  it("a receptionist-only client gets no marketing steps", () => {
+    expect(plan(["voice_ai"]).keys.filter((k) => /^(ghl|web|payments)\./.test(k))).toEqual([]);
+  });
+});

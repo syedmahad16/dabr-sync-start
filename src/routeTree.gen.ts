@@ -20,6 +20,7 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as TiersRouteImport } from './routes/tiers'
 import { Route as UsageRouteImport } from './routes/usage'
+import { Route as VoicesRouteImport } from './routes/voices'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as BriefProjectIdRouteImport } from './routes/brief.$projectId'
 import { Route as ClientsClientIdRouteImport } from './routes/clients_.$clientId'
@@ -82,6 +83,11 @@ const UsageRoute = UsageRouteImport.update({
   path: '/usage',
   getParentRoute: () => rootRouteImport,
 } as any)
+const VoicesRoute = VoicesRouteImport.update({
+  id: '/voices',
+  path: '/voices',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiHealthRoute = ApiHealthRouteImport.update({
   id: '/api/health',
   path: '/api/health',
@@ -125,6 +131,7 @@ export interface FileRoutesByFullPath {
   '/reset-password': typeof ResetPasswordRoute
   '/tiers': typeof TiersRoute
   '/usage': typeof UsageRoute
+  '/voices': typeof VoicesRoute
   '/api/health': typeof ApiHealthRoute
   '/brief/$projectId': typeof BriefProjectIdRoute
   '/clients/$clientId': typeof ClientsClientIdRoute
@@ -144,6 +151,7 @@ export interface FileRoutesByTo {
   '/reset-password': typeof ResetPasswordRoute
   '/tiers': typeof TiersRoute
   '/usage': typeof UsageRoute
+  '/voices': typeof VoicesRoute
   '/api/health': typeof ApiHealthRoute
   '/brief/$projectId': typeof BriefProjectIdRoute
   '/clients/$clientId': typeof ClientsClientIdRoute
@@ -164,6 +172,7 @@ export interface FileRoutesById {
   '/reset-password': typeof ResetPasswordRoute
   '/tiers': typeof TiersRoute
   '/usage': typeof UsageRoute
+  '/voices': typeof VoicesRoute
   '/api/health': typeof ApiHealthRoute
   '/brief/$projectId': typeof BriefProjectIdRoute
   '/clients_/$clientId': typeof ClientsClientIdRoute
@@ -185,6 +194,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/tiers'
     | '/usage'
+    | '/voices'
     | '/api/health'
     | '/brief/$projectId'
     | '/clients/$clientId'
@@ -204,6 +214,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/tiers'
     | '/usage'
+    | '/voices'
     | '/api/health'
     | '/brief/$projectId'
     | '/clients/$clientId'
@@ -223,6 +234,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/tiers'
     | '/usage'
+    | '/voices'
     | '/api/health'
     | '/brief/$projectId'
     | '/clients_/$clientId'
@@ -243,6 +255,7 @@ export interface RootRouteChildren {
   ResetPasswordRoute: typeof ResetPasswordRoute
   TiersRoute: typeof TiersRoute
   UsageRoute: typeof UsageRoute
+  VoicesRoute: typeof VoicesRoute
   ApiHealthRoute: typeof ApiHealthRoute
   BriefProjectIdRoute: typeof BriefProjectIdRoute
   ClientsClientIdRoute: typeof ClientsClientIdRoute
@@ -330,6 +343,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof UsageRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/voices': {
+      id: '/voices'
+      path: '/voices'
+      fullPath: '/voices'
+      preLoaderRoute: typeof VoicesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/health': {
       id: '/api/health'
       path: '/api/health'
@@ -387,6 +407,7 @@ const rootRouteChildren: RootRouteChildren = {
   ResetPasswordRoute: ResetPasswordRoute,
   TiersRoute: TiersRoute,
   UsageRoute: UsageRoute,
+  VoicesRoute: VoicesRoute,
   ApiHealthRoute: ApiHealthRoute,
   BriefProjectIdRoute: BriefProjectIdRoute,
   ClientsClientIdRoute: ClientsClientIdRoute,

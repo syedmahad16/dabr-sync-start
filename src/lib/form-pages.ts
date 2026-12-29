@@ -1,4 +1,9 @@
-import { parseGroup, validateField, type RequirementField } from "@/lib/requirement-content";
+import {
+  displayValue,
+  parseGroup,
+  validateField,
+  type RequirementField,
+} from "@/lib/requirement-content";
 
 export interface FormPage {
   title: string;
@@ -35,7 +40,8 @@ export const firstUnfinished = (pages: FormPage[], values: Record<string, string
 
 /** An answer as readable lines, for the check-your-answers page. */
 export function answerLines(f: RequirementField, value: string | undefined): string[] {
-  if (f.inputType !== "group") return value?.trim() ? value.trim().split("\n") : [];
+  if (f.inputType !== "group")
+    return value?.trim() ? displayValue(f, value.trim()).split("\n") : [];
   return parseGroup(value).map((row) =>
     (f.subfields ?? [])
       .filter((sf) => row[sf.key]?.trim())

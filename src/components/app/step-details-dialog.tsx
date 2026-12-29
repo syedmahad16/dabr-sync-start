@@ -72,6 +72,9 @@ export function StepDetailsDialog({
   );
   const newServices = plan.services.some((s, i) => !s.id && services[i].save);
 
+  const serviceList = (ids: string[]) =>
+    ids.map((id) => details.services.find((s) => s.id === id)?.name ?? "?").join(", ") || "None";
+
   async function save() {
     setBusy(true);
     setError(null);
@@ -88,17 +91,31 @@ export function StepDetailsDialog({
           clientId,
           kind: "location",
           id,
-          value: { name: r.name, timezone: typed.timezone ?? details.timezone },
+          value: {
+            name: r.name,
+            timezone: typed.timezone ?? details.timezone,
+            address: typed.address,
+            phone: typed.phone,
+          },
           expected: null,
         });
-      } else if (typed.timezone && typed.timezone !== live.timezone) {
+      } else if (
+        (typed.timezone && typed.timezone !== live.timezone) ||
+        typed.address ||
+        typed.phone
+      ) {
         const { name, address, phone, timezone, active } = live;
         const expected = { name, address, phone, timezone, active };
         changes.push({
           clientId,
           kind: "location",
           id,
-          value: { ...expected, timezone: typed.timezone },
+          value: {
+            ...expected,
+            timezone: typed.timezone ?? timezone,
+            address: typed.address ?? address,
+            phone: typed.phone ?? phone,
+          },
           expected,
         });
       }
@@ -107,10 +124,35 @@ export function StepDetailsDialog({
           clientId,
           kind: "hours",
           id,
-          value: { weekly: r.weekly, closures: live?.hours?.closures ?? [] },
+          value: {
+            weekly: r.weekly,
+            closures: typed.closures ?? live?.hours?.closures ?? [],
+          },
           expected: live?.hours ?? null,
         });
+      if (typed.serviceIds)
+        changes.push({
+          clientId,
+          kind: "location_services",
+          id,
+          value: typed.serviceIds,
+          expected: live?.serviceIds ?? [],
+        });
     });
+    if (plan.settings) {
+      const now = details.settings;
+      changes.push({
+        clientId,
+        kind: "settings",
+        id: clientId,
+        value: {
+          voice: plan.settings.voice !== undefined ? plan.settings.voice : now?.voice,
+          languages: plan.settings.languages ?? now?.languages ?? [],
+          logo_url: now?.logo_url,
+        },
+        expected: now,
+      });
+    }
     const added: string[] = [];
     plan.services.forEach((s, i) => {
       if (!services[i].save) return;
@@ -122,7 +164,12 @@ export function StepDetailsDialog({
           clientId,
           kind: "service",
           id: live.id,
-          value: { ...expected, price_note: s.priceNote },
+          value: {
+            ...expected,
+            price_note: s.priceNote ?? price_note,
+            description: s.description ?? description,
+            anything_else: s.anythingElse ?? anything_else,
+          },
           expected,
         });
       } else {
@@ -131,7 +178,12 @@ export function StepDetailsDialog({
           clientId,
           kind: "service",
           id: services[i].id,
-          value: { name: s.name, price_note: s.priceNote, description: s.description },
+          value: {
+            name: s.name,
+            price_note: s.priceNote,
+            description: s.description,
+            anything_else: s.anythingElse,
+          },
           expected: null,
         });
       }
@@ -212,6 +264,33 @@ export function StepDetailsDialog({
                       {live && live.timezone !== zone && ` (now ${timezoneToText(live.timezone)})`}
                       {!typed.timezone && !live && " (the client's default, please check)"}
                     </p>
+                    {(typed.address || typed.phone || typed.serviceIds || typed.closures) && (
+                      <dl className="space-y-1">
+                        <Change label="Address" now={live?.address} next={typed.address} />
+                        <Change label="Phone" now={live?.phone} next={typed.phone} />
+                        {typed.closures && (
+                          <Change
+                            label="Closed on"
+                            now={live?.hours?.closures.map((c) => c.date).join(", ")}
+                            next={typed.closures.map((c) => c.date).join(", ") || "No dates"}
+                          />
+                        )}
+                        {typed.serviceIds && (
+                          <Change
+                            label="Services here"
+                            now={live && serviceList(live.serviceIds)}
+                            next={serviceList(typed.serviceIds)}
+                          />
+                        )}
+                      </dl>
+                    )}
+                    {typed.unknownServices.length > 0 && (
+                      <p className="flex items-start gap-1.5 text-warning">
+                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                        Not on record yet: {typed.unknownServices.join(", ")}. Review &ldquo;Your
+                        services&rdquo; first, then this step, so they&apos;re included.
+                      </p>
+                    )}
                     {typed.hoursText && (
                       <div className="grid gap-3 sm:grid-cols-2">
                         <Box title="Client typed">
@@ -273,6 +352,25 @@ export function StepDetailsDialog({
             );
           })}
 
+          {plan.settings && (
+            <dl className="space-y-1 rounded-lg border p-4 text-sm">
+              {plan.settings.voice !== undefined && (
+                <Change
+                  label="AI voice"
+                  now={details.settings?.voice}
+                  next={plan.settings.voice ?? "DABR picks"}
+                />
+              )}
+              {plan.settings.languages && (
+                <Change
+                  label="Languages"
+                  now={details.settings?.languages.join(", ")}
+                  next={plan.settings.languages.join(", ")}
+                />
+              )}
+            </dl>
+          )}
+
           {plan.services.length > 0 && (
             <section className="space-y-2 rounded-lg border p-4 text-sm">
               <h3 className="font-semibold">Services</h3>
@@ -293,11 +391,21 @@ export function StepDetailsDialog({
                       <span className="font-medium">{s.name}</span>{" "}
                       {live ? (
                         <>
-                          price{" "}
-                          <del className="text-muted-foreground">
-                            {live.price_note ?? "not set"}
-                          </del>{" "}
-                          {s.priceNote}
+                          {(
+                            [
+                              ["price", live.price_note, s.priceNote],
+                              ["description", live.description, s.description],
+                              ["note", live.anything_else, s.anythingElse],
+                            ] as const
+                          )
+                            .filter(([, now, next]) => next && next !== now)
+                            .map(([what, now, next]) => (
+                              <span key={what} className="block">
+                                {what}{" "}
+                                <del className="text-muted-foreground">{now ?? "not set"}</del>{" "}
+                                {next}
+                              </span>
+                            ))}
                         </>
                       ) : (
                         <span className="text-muted-foreground">
@@ -338,6 +446,28 @@ export function StepDetailsDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** One detail: what's live now, struck through, and what replaces it. */
+function Change({
+  label,
+  now,
+  next,
+}: {
+  label: string;
+  now: string | null | undefined;
+  next: string | null;
+}) {
+  if (next === null) return null;
+  return (
+    <div className="flex flex-wrap gap-x-2">
+      <dt className="text-muted-foreground">{label}:</dt>
+      <dd>
+        {now && <del className="mr-1.5 text-muted-foreground">{now}</del>}
+        {next}
+      </dd>
+    </div>
   );
 }
 

@@ -21,7 +21,8 @@ Wait for each to succeed before running the next.
 10. `migrations/009_business_details.sql`
 11. `migrations/010_tiers.sql`
 12. `migrations/011_drafts.sql`
-13. `seed.sql`
+13. `migrations/012_business_steps.sql`
+14. `seed.sql`
 
 `schema.sql` alone is not enough. It is the original starting point and the
 migrations bring it up to date (for example, 005 allows the `ai_chat` module).
@@ -31,7 +32,7 @@ migrations bring it up to date (for example, 005 allows the `ai_chat` module).
 ```sql
 select
   (select count(*) from public.checks) as checks,                              -- 13
-  (select count(*) from public.requirement_templates) as templates,            -- 64
+  (select count(*) from public.requirement_templates) as templates,            -- 72
   (select count(*) from public.requirement_templates
     where module = 'ai_chat') as chat_templates,                               -- 5
   has_table_privilege('service_role', 'public.projects', 'select') as server;  -- true
@@ -41,7 +42,7 @@ select
 
 Run only the migrations it hasn't had yet, in number order. Test database first,
 live database only after the task's checks pass. Run a migration **before**
-publishing the app version that needs it. Migrations 001 to 011 are safe
+publishing the app version that needs it. Migrations 001 to 012 are safe
 to run more than once.
 
 `seed.sql` is also safe to run again and never creates duplicates, but it resets

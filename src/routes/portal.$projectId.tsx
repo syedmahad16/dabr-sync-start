@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { useDraft, type DraftStatus } from "@/components/app/use-draft";
 import { answerLines, firstUnfinished, pageErrors, splitIntoPages } from "@/lib/form-pages";
+import { BusinessInput, BusinessOptions, isBusinessInput } from "@/components/app/business-inputs";
 import { ClientShell } from "@/components/app/client-shell";
 import { askClientHelp, ClientHelp } from "@/components/app/client-help";
 import type { PortalStep } from "@/lib/portal-view";
@@ -172,7 +173,9 @@ function ClientPortalPage() {
       gateIndex(r.gate) * 1_000 +
       (r.module === "core" ? 0 : (TYPE_RANK[r.type] ?? 4)) * 100 +
       Math.max(0, MODULE_ORDER.indexOf(r.module)) * 10 +
-      (r.source === "custom" ? 1 : 0);
+      (r.source === "custom" ? 1 : 0) -
+      // Locations tick off services, so services come first; both before the rest.
+      (r.template_key === "biz.services" ? 0.5 : r.template_key === "biz.locations" ? 0.25 : 0);
     const todo = client
       .filter((r) => OPEN.has(r.status) && !awaitingOurDraft(r))
       .sort((a, b) => sortKey(a) - sortKey(b));
@@ -325,31 +328,38 @@ function ClientPortalPage() {
             />
           )}
           {current ? (
-            <StepForm
-              key={current.id}
-              req={current}
-              projectId={projectId}
-              previous={view.evidence.get(current.id)}
-              remaining={view.todo.length}
-              facts={view.facts}
-              answers={view.answers}
-              known={view.known}
-              draft={
-                draftsHere.current.has(current.id)
-                  ? (draftsHere.current.get(current.id) ?? undefined)
-                  : query.data?.drafts.find((d) => d.requirement_id === current.id)
-              }
-              onDraft={(d) => draftsHere.current.set(current.id, d)}
-              startedByOther={query.data?.startedByOthers.includes(current.id) ?? false}
-              onDone={async () => {
-                // Move on to the step after this one, not back to the top of the list
-                // (a step that was sent back would otherwise grab focus every time).
-                const i = view.todo.findIndex((r) => r.id === current.id);
-                const after = view.todo.slice(i + 1).concat(view.todo.slice(0, i));
-                setSelectedId(after[0]?.id ?? null);
-                await query.refetch();
+            <BusinessOptions.Provider
+              value={{
+                services: view.known.services.map((x) => x.name),
+                options: query.data?.options ?? [],
               }}
-            />
+            >
+              <StepForm
+                key={current.id}
+                req={current}
+                projectId={projectId}
+                previous={view.evidence.get(current.id)}
+                remaining={view.todo.length}
+                facts={view.facts}
+                answers={view.answers}
+                known={view.known}
+                draft={
+                  draftsHere.current.has(current.id)
+                    ? (draftsHere.current.get(current.id) ?? undefined)
+                    : query.data?.drafts.find((d) => d.requirement_id === current.id)
+                }
+                onDraft={(d) => draftsHere.current.set(current.id, d)}
+                startedByOther={query.data?.startedByOthers.includes(current.id) ?? false}
+                onDone={async () => {
+                  // Move on to the step after this one, not back to the top of the list
+                  // (a step that was sent back would otherwise grab focus every time).
+                  const i = view.todo.findIndex((r) => r.id === current.id);
+                  const after = view.todo.slice(i + 1).concat(view.todo.slice(0, i));
+                  setSelectedId(after[0]?.id ?? null);
+                  await query.refetch();
+                }}
+              />
+            </BusinessOptions.Provider>
           ) : (
             <div className="rounded-2xl border border-success/30 bg-success-soft p-8 text-center animate-fade-up">
               <CheckCircle2 className="mx-auto h-10 w-10 text-success" />
@@ -1069,12 +1079,14 @@ function FieldBlock({
   onChange,
   error,
   idPrefix = "f",
+  siblings,
 }: {
   field: RequirementField;
   value: string;
   onChange: (v: string) => void;
   error?: string | null;
   idPrefix?: string;
+  siblings?: Array<Record<string, string>>;
 }) {
   const id = `${idPrefix}-${f.key}`;
   if (f.inputType === "group") {
@@ -1087,7 +1099,9 @@ function FieldBlock({
         {f.optional && <span className="ml-1 font-normal text-muted-foreground">(optional)</span>}
       </Label>
       {f.hint && <p className="-mt-0.5 text-xs text-muted-foreground">{f.hint}</p>}
-      {f.inputType === "choice" && f.options?.length ? (
+      {isBusinessInput(f) ? (
+        <BusinessInput id={id} field={f} value={value} onChange={onChange} siblings={siblings} />
+      ) : f.inputType === "choice" && f.options?.length ? (
         <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={f.label}>
           {f.options.map((o) => (
             <button
@@ -1181,12 +1195,14 @@ function GroupField({
                 <div
                   key={sf.key}
                   className={cn(
-                    (sf.inputType === "textarea" || sf.inputType === "choice") && "sm:col-span-2",
+                    ["textarea", "choice", "hours", "services"].includes(sf.inputType) &&
+                      "sm:col-span-2",
                   )}
                 >
                   <FieldBlock
                     field={sf}
                     idPrefix={`${f.key}-${i}`}
+                    siblings={items.filter((_, j) => j !== i)}
                     value={item[sf.key] ?? ""}
                     error={subErr}
                     onChange={(v) =>

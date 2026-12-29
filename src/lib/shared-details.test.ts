@@ -7,6 +7,7 @@ import {
   parseHoursText,
   parseTimezoneText,
   planDetails,
+  planIsEmpty,
   prefillShared,
   timezoneToText,
   typedDetails,
@@ -170,5 +171,60 @@ describe("onboarding and the shared record", () => {
     );
     expect(known.locations).toHaveLength(1);
     expect(known.locations[0].hours).toBe("Mon: 8am to 4pm");
+  });
+});
+
+describe("the services and locations steps", () => {
+  const { weekly } = parseHoursText("Mon-Fri 9am-5pm")!;
+  const hours = { weekly, closures: [{ date: "2026-12-25", note: "" }] };
+  const step = typedDetails("biz.locations", {
+    locations: group([
+      { location: "Main St", timezone: "US Eastern", hours: JSON.stringify(hours), services: "" },
+      {
+        location: "Oak Ave",
+        timezone: "US Eastern",
+        hours: JSON.stringify(hours),
+        services: "Haircut",
+        phone: "555-010-1234",
+      },
+    ]),
+  });
+  const services = [
+    { id: "a", name: "Haircut", price_note: null },
+    { id: "b", name: "Color", price_note: null },
+  ];
+
+  it("offers everything unless the client unticked something", () => {
+    const plan = planDetails(step, { locations: [], services });
+    expect(plan.locations.map((l) => l.serviceIds)).toEqual([["a", "b"], ["a"]]);
+    expect(plan.locations[1].phone).toBe("555-010-1234");
+    expect(plan.locations[0].closures).toEqual(hours.closures);
+  });
+
+  it("points out services that aren't on record yet", () => {
+    const plan = planDetails(step, { locations: [], services: [services[1]] });
+    expect(plan.locations[1].unknownServices).toEqual(["Haircut"]);
+  });
+
+  it("asks nothing once the record matches", () => {
+    const base = { timezone: "America/New_York", hours, address: null };
+    const plan = planDetails(step, {
+      services,
+      locations: [
+        { ...base, id: "1", name: "Main Street", phone: null, serviceIds: ["a", "b"] },
+        { ...base, id: "2", name: "Oak Avenue", phone: "555-010-1234", serviceIds: ["a"] },
+      ],
+    });
+    expect(planIsEmpty(plan)).toBe(true);
+  });
+
+  it("saves voice and languages only when they change", () => {
+    const on = { locations: [], services: [], settings: { voice: null, languages: ["English"] } };
+    const voice = (v: string) => planDetails(typedDetails("voice.voice_choice", { voice: v }), on);
+    expect(voice("You pick for me").settings).toBeNull();
+    expect(voice("Emma").settings).toEqual({ voice: "Emma" });
+    expect(
+      planDetails(typedDetails("biz.languages", { languages: "English\nSpanish" }), on).settings,
+    ).toEqual({ languages: ["English", "Spanish"] });
   });
 });

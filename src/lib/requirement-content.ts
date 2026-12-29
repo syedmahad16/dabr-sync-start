@@ -5,7 +5,29 @@
  * admin page carry their own description + fields in the requirements row.
  */
 
-export type FieldInputType = "text" | "tel" | "email" | "url" | "textarea" | "choice" | "group";
+import { describeWeek, hoursSchema, type Hours } from "@/lib/business-details";
+
+export type FieldInputType =
+  | "text"
+  | "tel"
+  | "email"
+  | "url"
+  | "textarea"
+  | "choice"
+  | "group"
+  /** Weekly hours and closures, stored as JSON. */
+  | "hours"
+  | "timezone"
+  /** Ticks from the client's own services. Empty means all of them. */
+  | "services"
+  /** One voice, or "You pick for me". */
+  | "voice"
+  /** One language per line. */
+  | "languages";
+
+export const PICK_FOR_ME = "You pick for me";
+/** Stored when a location offers none of the services (empty means all). */
+export const NO_SERVICES = "(none)";
 
 export interface RequirementField {
   key: string;
@@ -338,6 +360,187 @@ export const REQUIREMENT_CONTENT: Record<string, RequirementContent> = {
     why: "Your sign-off on what the AI says to callers.",
     covers: ["ai script", "script review", "call script", "approve script"],
     minutes: 5,
+  },
+  "biz.services": {
+    why: "Your AI uses this to answer questions about what you offer. You only need to fill it in once.",
+    minutes: 8,
+    fields: [
+      {
+        key: "services",
+        label: "What do you offer?",
+        inputType: "group",
+        itemLabel: "Service",
+        subfields: [
+          { key: "name", label: "Name", inputType: "text" },
+          {
+            key: "price",
+            label: "Price or price range the AI may quote",
+            inputType: "text",
+            placeholder: "or 'don't quote'",
+            optional: true,
+          },
+          { key: "description", label: "Short description", inputType: "textarea", optional: true },
+          {
+            key: "anything_else",
+            label: "Anything else we should know",
+            inputType: "textarea",
+            optional: true,
+          },
+        ],
+      },
+    ],
+    covers: ["services", "service list", "pricing", "price list"],
+  },
+  "biz.locations": {
+    why: "So your AI knows where you are, when you're open and what each location offers.",
+    minutes: 6,
+    fields: [
+      {
+        key: "locations",
+        label: "Your locations",
+        inputType: "group",
+        itemLabel: "Location",
+        subfields: [
+          {
+            key: "location",
+            label: "Location name",
+            inputType: "text",
+            placeholder: "e.g. Main Street",
+          },
+          { key: "phone", label: "Phone", inputType: "tel", optional: true },
+          { key: "address", label: "Address", inputType: "text", optional: true },
+          { key: "timezone", label: "Time zone", inputType: "timezone" },
+          { key: "hours", label: "Opening hours", inputType: "hours" },
+          {
+            key: "services",
+            label: "Services offered here",
+            inputType: "services",
+            optional: true,
+          },
+        ],
+      },
+    ],
+    covers: [
+      "business hours",
+      "opening hours",
+      "holiday",
+      "time zone",
+      "locations",
+      "address",
+      "services per location",
+    ],
+  },
+  "biz.languages": {
+    why: "Your AI can switch to the customer's language.",
+    minutes: 1,
+    fields: [{ key: "languages", label: "Pick every language you need", inputType: "languages" }],
+    covers: ["languages", "bilingual", "spanish"],
+  },
+  "voice.voice_choice": {
+    why: "This is how your business sounds on the phone.",
+    minutes: 2,
+    fields: [{ key: "voice", label: "Choose a voice", inputType: "voice" }],
+    covers: ["ai voice", "voice gender", "voice style"],
+  },
+  "voice.after_hours": {
+    why: "The AI already knows your opening hours. This tells it what to do outside them.",
+    minutes: 1,
+    fields: [
+      {
+        key: "after_hours",
+        label: "When you're closed, the AI should…",
+        inputType: "choice",
+        options: [
+          "Take a message",
+          "Book an appointment",
+          "Text the caller a booking link",
+          "Transfer to an on-call number",
+        ],
+      },
+    ],
+    covers: ["after-hours"],
+  },
+  "voice.faqs": {
+    why: "The AI can only answer what it has been taught. It already has your services and prices.",
+    minutes: 8,
+    fields: [
+      {
+        key: "faq_link",
+        label: "Link to your FAQs / pricing page / policies",
+        inputType: "url",
+        optional: true,
+      },
+      {
+        key: "faqs",
+        label: "Questions callers ask most, with your answers",
+        inputType: "textarea",
+        placeholder:
+          "Parking? Free lot behind the building.\nCan I freeze my membership? Yes, up to 2 months a year…",
+      },
+      {
+        key: "never_say",
+        label: "Anything the AI must never say or promise",
+        inputType: "textarea",
+        placeholder: "e.g. medical advice, discounts, guarantees",
+      },
+    ],
+    covers: ["faq", "knowledge base", "never say", "policies"],
+  },
+  "chat.handoff": {
+    why: "Tells the assistant when to pass a conversation to a real person.",
+    minutes: 3,
+    fields: [
+      {
+        key: "handoff_when",
+        label: "When should the AI hand a conversation to your team?",
+        inputType: "textarea",
+        placeholder: "e.g. complaints, medical questions, anyone asking for a person, refunds",
+      },
+      {
+        key: "handoff_to",
+        label: "Who on your team should get those conversations?",
+        inputType: "group",
+        itemLabel: "Person",
+        subfields: [
+          { key: "name", label: "Name", inputType: "text" },
+          { key: "email", label: "Email", inputType: "email" },
+          { key: "mobile", label: "Mobile number", inputType: "tel", optional: true },
+        ],
+      },
+    ],
+    covers: ["handoff", "human takeover", "escalation"],
+  },
+  "chat.faqs": {
+    why: "The assistant can only answer what it has been taught. It already has your services and prices.",
+    minutes: 8,
+    fields: [
+      {
+        key: "offers",
+        label: "Current offers or promotions it may mention",
+        inputType: "textarea",
+        optional: true,
+        placeholder: "e.g. $50 off your first Botox treatment, until 31 March",
+      },
+      {
+        key: "faq_link",
+        label: "Link to your FAQs / pricing page / policies",
+        inputType: "url",
+        optional: true,
+      },
+      {
+        key: "faqs",
+        label: "Questions customers ask most, with your answers",
+        inputType: "textarea",
+        placeholder: "Do you have parking? Yes, free parking behind the building.",
+      },
+      {
+        key: "never_say",
+        label: "Anything the AI must never say or promise",
+        inputType: "textarea",
+        placeholder: "e.g. medical advice, results guarantees, discounts we don't offer",
+      },
+    ],
+    covers: ["faq", "offers", "promotions", "never say", "ai text assistant content"],
   },
   "voice.business_hours": {
     why: "The AI behaves differently when you're open or closed, so it needs your exact hours.",
@@ -1352,6 +1555,32 @@ export function parseGroup(value: string | undefined | null): Array<Record<strin
   }
 }
 
+/** Hours from a form: checked by hoursSchema only when they're sent. */
+export function parseHours(value: string | undefined | null): Hours | null {
+  if (!value?.trim().startsWith("{")) return null;
+  try {
+    const h = JSON.parse(value) as Partial<Hours>;
+    return h.weekly && Array.isArray(h.closures) ? (h as Hours) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** An answer in plain words. Most are shown as typed; hours are stored as JSON. */
+export function displayValue(f: RequirementField | undefined, value: string): string {
+  if (f?.inputType === "hours") {
+    const h = parseHours(value);
+    if (!h) return value;
+    return [
+      ...describeWeek(h.weekly),
+      ...h.closures.map((c) => `Closed ${c.date}${c.note ? ` (${c.note})` : ""}`),
+    ].join("\n");
+  }
+  if (f?.inputType === "services" || f?.inputType === "languages")
+    return value.split("\n").join(", ");
+  return value;
+}
+
 /** Returns an error message for one field value, or null when it's fine. */
 export function validateField(f: RequirementField, raw: string): string | null {
   if (f.inputType === "group") {
@@ -1368,6 +1597,15 @@ export function validateField(f: RequirementField, raw: string): string | null {
     return null;
   }
   const val = (raw ?? "").trim();
+  if (f.inputType === "hours") {
+    const hours = parseHours(val);
+    if (!hours) return "Set your opening hours";
+    const valid = hoursSchema.safeParse(hours);
+    if (!valid.success) return valid.error.issues[0].message;
+    return Object.values(valid.data.weekly).some((d) => d.length)
+      ? null
+      : "Set at least one open day";
+  }
   if (!val) return f.optional ? null : "Required";
   if (f.inputType === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val))
     return "Enter a valid email";

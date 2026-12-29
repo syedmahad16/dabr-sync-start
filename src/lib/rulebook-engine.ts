@@ -16,6 +16,8 @@ export interface RequirementTemplate {
   gate: GateKey;
   blocks: string | null;
   due_days: number;
+  /** "retired": kept for projects that already have it, never added to new ones. */
+  status?: string;
 }
 
 export interface ConfirmedFact {
@@ -179,6 +181,8 @@ function adjust(
       return { ...r, title: `Delegated access to ${name} (for the GHL sync)` };
     return { ...r, title: "Delegated access to the system GHL will sync with" };
   }
+  // Shared by every AI that was sold: it holds up the first one to be built.
+  if (r.blocks === "ai") return { ...r, blocks: enabledModules.has("voice_ai") ? "voice" : "chat" };
   // The client gives business details only; DABR writes the messaging part.
   if (r.template_key === "a2p.registration_data")
     return { ...r, title: "Business details for text-message (A2P) registration" };
@@ -215,6 +219,7 @@ export function planRequirements(
   const skipped: SkippedTemplate[] = [];
 
   const matching = templates
+    .filter((tpl) => tpl.status !== "retired")
     .filter((tpl) => evaluateCondition(tpl.condition, enabledModules, factsMap))
     // Fact-based conditions only apply when the template's module was sold.
     // (Booking is exempt: voice AI can book without a separate booking module.)

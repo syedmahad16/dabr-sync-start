@@ -2,6 +2,7 @@ import { getServiceSupabase } from "@/server/db";
 import {
   hoursToText,
   planDetails,
+  planIsEmpty,
   sharesDetails,
   timezoneToText,
   typedDetails,
@@ -15,6 +16,7 @@ import {
   type DetailInput,
   type DetailKind,
   type DetailValue,
+  type ClientSettings,
   type Hours,
   type LocationDetails,
   type ServiceDetails,
@@ -102,9 +104,10 @@ export interface ServiceRecord extends ServiceDetails {
 export async function getBusinessDetails(clientId: string): Promise<{
   locations: LocationRecord[];
   services: ServiceRecord[];
+  settings: ClientSettings | null;
 }> {
   const supabase = getServiceSupabase();
-  const [locations, services] = await Promise.all([
+  const [locations, services, settings] = await Promise.all([
     supabase
       .from("locations")
       .select(
@@ -117,7 +120,13 @@ export async function getBusinessDetails(clientId: string): Promise<{
       .select("id, name, description, price_note, anything_else, active")
       .eq("client_id", clientId)
       .order("name"),
+    supabase
+      .from("client_settings")
+      .select("voice, languages, logo_url")
+      .eq("client_id", clientId)
+      .maybeSingle(),
   ]);
+  if (settings.error) throw settings.error;
   if (locations.error) throw locations.error;
   if (services.error) throw services.error;
   return {
@@ -128,6 +137,7 @@ export async function getBusinessDetails(clientId: string): Promise<{
       serviceIds: location_services.map((s) => String(s.service_id)).sort(),
     })),
     services: (services.data ?? []) as ServiceRecord[],
+    settings: settings.data as ClientSettings | null,
   };
 }
 
@@ -303,7 +313,8 @@ export async function undoChangeFn(input: {
 /** The live details in the wording clients use, to pre-fill onboarding steps. */
 export async function detailsForPortal(clientId: string | null): Promise<TypedDetails> {
   if (!clientId) return { locations: [], services: [] };
-  const { locations, services } = await getBusinessDetails(clientId);
+  const { locations, services, settings } = await getBusinessDetails(clientId);
+  const names = new Map(services.filter((s) => s.active).map((s) => [s.id, s.name]));
   return {
     locations: locations
       .filter((l) => l.active)
@@ -311,10 +322,22 @@ export async function detailsForPortal(clientId: string | null): Promise<TypedDe
         name: l.name,
         timezone: timezoneToText(l.timezone),
         hours: l.hours ? hoursToText(l.hours.weekly) : "",
+        address: l.address ?? "",
+        phone: l.phone ?? "",
+        closures: l.hours?.closures,
+        services: l.serviceIds.flatMap((id) => names.get(id) ?? []),
       })),
     services: services
       .filter((s) => s.active)
-      .map((s) => ({ name: s.name, price: s.price_note ?? "", duration: "" })),
+      .map((s) => ({
+        name: s.name,
+        price: s.price_note ?? "",
+        duration: "",
+        description: s.description ?? "",
+        anything_else: s.anything_else ?? "",
+      })),
+    ...(settings?.voice ? { voice: settings.voice } : {}),
+    ...(settings?.languages.length ? { languages: settings.languages } : {}),
   };
 }
 
@@ -324,6 +347,7 @@ export interface StepDetails {
   plan: DetailPlan;
   locations: LocationRecord[];
   services: ServiceRecord[];
+  settings: ClientSettings | null;
 }
 
 /**
@@ -366,7 +390,7 @@ export async function getStepDetailsFn(input: {
   if (!latest || isStuck(latest)) return null;
 
   const plan = planDetails(typedDetails(req.template_key, latest.payload?.fields ?? {}), record);
-  if (plan.locations.length === 0 && plan.services.length === 0) return null;
+  if (planIsEmpty(plan)) return null;
   return {
     clientId: project.client_id,
     timezone: project.clients?.timezone ?? "America/New_York",
