@@ -30,11 +30,13 @@ describe("every server function checks who is asking", () => {
   it.each(functions.map((f) => [f.name, f.block]))("%s", (name, block) => {
     if (PUBLIC.includes(name)) return;
     const staff = block.includes(".middleware([staffOnly])");
-    const client = /await requireProjectAccess\((data|data\.projectId)\);/.test(block);
-    expect(staff || client, `${name} has no access check`).toBe(true);
+    const check =
+      /await (requireProjectAccess\((data|data\.projectId)\)|requireClientMember\(data\.clientId\)|requireTicketMember\(data\.ticketId\));/.exec(
+        block,
+      );
+    expect(staff || check !== null, `${name} has no access check`).toBe(true);
     // The check must come before the real work is loaded.
-    if (client)
-      expect(block.indexOf("requireProjectAccess(")).toBeLessThan(block.indexOf(": run }"));
+    if (check) expect(check.index).toBeLessThan(block.indexOf(": run }"));
   });
 
   it("server functions are only defined in src/functions", () => {
