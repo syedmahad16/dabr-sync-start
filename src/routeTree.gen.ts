@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as BoardRouteImport } from './routes/board'
+import { Route as LoginRouteImport } from './routes/login'
 import { Route as UsageRouteImport } from './routes/usage'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as BriefProjectIdRouteImport } from './routes/brief.$projectId'
@@ -32,6 +33,11 @@ const AdminRoute = AdminRouteImport.update({
 const BoardRoute = BoardRouteImport.update({
   id: '/board',
   path: '/board',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LoginRoute = LoginRouteImport.update({
+  id: '/login',
+  path: '/login',
   getParentRoute: () => rootRouteImport,
 } as any)
 const UsageRoute = UsageRouteImport.update({
@@ -69,6 +75,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
   '/board': typeof BoardRoute
+  '/login': typeof LoginRoute
   '/usage': typeof UsageRoute
   '/api/health': typeof ApiHealthRoute
   '/brief/$projectId': typeof BriefProjectIdRoute
@@ -80,6 +87,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
   '/board': typeof BoardRoute
+  '/login': typeof LoginRoute
   '/usage': typeof UsageRoute
   '/api/health': typeof ApiHealthRoute
   '/brief/$projectId': typeof BriefProjectIdRoute
@@ -92,6 +100,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
   '/board': typeof BoardRoute
+  '/login': typeof LoginRoute
   '/usage': typeof UsageRoute
   '/api/health': typeof ApiHealthRoute
   '/brief/$projectId': typeof BriefProjectIdRoute
@@ -105,6 +114,7 @@ export interface FileRouteTypes {
     | '/'
     | '/admin'
     | '/board'
+    | '/login'
     | '/usage'
     | '/api/health'
     | '/brief/$projectId'
@@ -116,6 +126,7 @@ export interface FileRouteTypes {
     | '/'
     | '/admin'
     | '/board'
+    | '/login'
     | '/usage'
     | '/api/health'
     | '/brief/$projectId'
@@ -127,6 +138,7 @@ export interface FileRouteTypes {
     | '/'
     | '/admin'
     | '/board'
+    | '/login'
     | '/usage'
     | '/api/health'
     | '/brief/$projectId'
@@ -139,6 +151,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AdminRoute: typeof AdminRoute
   BoardRoute: typeof BoardRoute
+  LoginRoute: typeof LoginRoute
   UsageRoute: typeof UsageRoute
   ApiHealthRoute: typeof ApiHealthRoute
   BriefProjectIdRoute: typeof BriefProjectIdRoute
@@ -168,6 +181,13 @@ declare module '@tanstack/react-router' {
       path: '/board'
       fullPath: '/board'
       preLoaderRoute: typeof BoardRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/login': {
+      id: '/login'
+      path: '/login'
+      fullPath: '/login'
+      preLoaderRoute: typeof LoginRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/usage': {
@@ -219,6 +239,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AdminRoute: AdminRoute,
   BoardRoute: BoardRoute,
+  LoginRoute: LoginRoute,
   UsageRoute: UsageRoute,
   ApiHealthRoute: ApiHealthRoute,
   BriefProjectIdRoute: BriefProjectIdRoute,
