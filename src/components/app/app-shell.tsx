@@ -1,6 +1,15 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import { useState, type ReactNode } from "react";
-import { ClipboardCheck, Gauge, LayoutDashboard, Menu, Sparkles, Users, X } from "lucide-react";
+import {
+  ClipboardCheck,
+  Gauge,
+  Layers,
+  LayoutDashboard,
+  Menu,
+  Sparkles,
+  Users,
+  X,
+} from "lucide-react";
 import { SignOutButton } from "@/components/app/sign-out-button";
 import { cn } from "@/lib/utils";
 
@@ -9,6 +18,7 @@ const NAV = [
   { to: "/clients", label: "Clients", icon: Users, exact: false },
   { to: "/admin", label: "New onboarding", icon: Sparkles, exact: false },
   { to: "/board", label: "Review queue", icon: ClipboardCheck, exact: false },
+  { to: "/tiers", label: "Tiers", icon: Layers, exact: false },
   { to: "/usage", label: "AI usage", icon: Gauge, exact: false },
 ] as const;
 

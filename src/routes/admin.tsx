@@ -21,6 +21,8 @@ import {
   Upload,
   X,
 } from "lucide-react";
+import { TierDeliverables, TierPicker } from "@/components/app/tier-start";
+import type { Tier } from "@/lib/tiers";
 import { AppShell, PageHeader } from "@/components/app/app-shell";
 import { Chip, Panel } from "@/components/app/bits";
 import { Button } from "@/components/ui/button";
@@ -197,8 +199,13 @@ function NewOnboardingPage() {
     skipped?: Array<{ template_key: string; title: string; reason: string }>;
   } | null>(null);
 
+  /** Set when this onboarding started from a tier instead of a document. */
+  const [tier, setTier] = useState<Tier | null>(null);
+  const [tierDeliverables, setTierDeliverables] = useState<string[]>([]);
+
   const hasInput = Boolean(sources.sow.trim() || sources.preexisting_qa.trim());
   const extracted = diagnostic !== null;
+  const ready = extracted || tier !== null;
 
   // Keep unsaved work in this browser, so a reload (or a dev-server restart)
   // doesn't throw away the extraction and every edit.
@@ -226,6 +233,8 @@ function NewOnboardingPage() {
           setPlanKey(d.planKey ?? null);
           setResearchOnline(d.researchOnline ?? true);
           setDiagnostic(d.diagnostic ?? null);
+          setTier(d.tier ?? null);
+          setTierDeliverables(d.tierDeliverables ?? []);
           setRestoredAt(d.savedAt ?? null);
         }
       }
@@ -236,7 +245,8 @@ function NewOnboardingPage() {
   }, []);
   useEffect(() => {
     if (restoring.current || created) return;
-    const empty = !sources.sow && !sources.preexisting_qa && !sources.transcript && !projectName;
+    const empty =
+      !sources.sow && !sources.preexisting_qa && !sources.transcript && !projectName && !tier;
     if (empty) return;
     const t = window.setTimeout(() => {
       try {
@@ -257,6 +267,8 @@ function NewOnboardingPage() {
             setAside,
             planKey,
             researchOnline,
+            tier,
+            tierDeliverables,
             // Raw AI responses can be large; the summary is enough to continue.
             diagnostic: diagnostic && {
               ...diagnostic,
@@ -286,6 +298,8 @@ function NewOnboardingPage() {
     setAside,
     planKey,
     researchOnline,
+    tier,
+    tierDeliverables,
     diagnostic,
     created,
   ]);
@@ -298,14 +312,14 @@ function NewOnboardingPage() {
 
   // Warn before closing the tab with unsaved work (extraction + edits live only in this page).
   useEffect(() => {
-    if (!extracted || created) return;
+    if (!ready || created) return;
     const warn = (e: BeforeUnloadEvent) => {
       e.preventDefault();
       e.returnValue = "";
     };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [extracted, created]);
+  }, [ready, created]);
 
   /**
    * Reads every document at once to fill the rulebook switches. Suggestions
@@ -353,6 +367,8 @@ function NewOnboardingPage() {
       toast.error("Add a Scope of Work or pre-existing Q&A first.");
       return;
     }
+    setTier(null);
+    setTierDeliverables([]);
     const chunks: Diagnostic["chunks"] = [];
     (Object.keys(sources) as SourceLabel[]).forEach((label) => {
       if (!sources[label].trim()) return;
@@ -540,7 +556,34 @@ function NewOnboardingPage() {
 
   function goToQuestions() {
     setStep(2);
-    if (planKey !== currentPlanKey) void runPlan();
+    // Without a document there is nothing for the AI to plan from.
+    if (hasInput && planKey !== currentPlanKey) void runPlan();
+  }
+
+  /** Fills the review step from a tier. Anything from an earlier start is replaced. */
+  function startFromTier(t: Tier) {
+    setTier(t);
+    setTierDeliverables(t.deliverables);
+    setModules(t.modules);
+    setFacts(
+      Object.entries(t.switches).map(([key, value]) => ({
+        key,
+        value,
+        source: "team",
+        confidence: "high",
+        confirmed: true,
+      })),
+    );
+    setContradictions([]);
+    setSwitchScan({});
+    setQuestions([]);
+    setCandidates([]);
+    setPlan(null);
+    setSetAside([]);
+    setPlanKey(null);
+    setDiagnostic(null);
+    setSources({ sow: "", preexisting_qa: "", transcript: "" });
+    setStep(1);
   }
 
   async function generate() {
@@ -557,7 +600,10 @@ function NewOnboardingPage() {
           modulesDetected: modules,
           facts: facts.map((f) => ({ ...f, key: f.key, quote: f.quote })),
           questions: questions.filter((q) => q.included !== false),
-          deliverables: plan?.deliverables ?? [],
+          deliverables: tier
+            ? tierDeliverables.map((name) => ({ name, module: "core" }))
+            : (plan?.deliverables ?? []),
+          tierId: tier?.id,
         },
       });
       setCreated(res);
@@ -608,7 +654,7 @@ function NewOnboardingPage() {
   }
 
   const confirmedCount = facts.filter((f) => f.confirmed).length;
-  const canGoTo = (i: number) => i === 0 || extracted;
+  const canGoTo = (i: number) => i === 0 || ready;
 
   return (
     <AppShell>
@@ -668,6 +714,16 @@ function NewOnboardingPage() {
         })}
       </ol>
 
+      {step === 0 && !extracting && (
+        <div className="mb-6">
+          <TierPicker
+            current={tier?.id ?? null}
+            replacesWork={ready || hasInput}
+            onPick={startFromTier}
+          />
+          <p className="mt-6 text-sm font-semibold">Or read a scope document</p>
+        </div>
+      )}
       {step === 0 && (
         <SourcesStep
           projectName={projectName}
@@ -677,12 +733,19 @@ function NewOnboardingPage() {
           extracting={extracting}
           onExtract={runExtraction}
           extracted={extracted}
+          canContinue={ready}
           onContinue={() => setStep(1)}
         />
       )}
 
+      {step === 1 && tier && (
+        <div className="mb-6">
+          <TierDeliverables tier={tier} value={tierDeliverables} onChange={setTierDeliverables} />
+        </div>
+      )}
       {step === 1 && (
         <ReviewStep
+          hasDocuments={hasInput}
           modules={modules}
           setModules={setModules}
           facts={facts}
@@ -713,7 +776,7 @@ function NewOnboardingPage() {
           setAside={setAside}
           setSetAside={setSetAside}
           planning={planning}
-          planStale={planKey !== currentPlanKey}
+          planStale={hasInput && planKey !== currentPlanKey}
           researchOnline={researchOnline}
           setResearchOnline={setResearchOnline}
           onReplan={runPlan}
@@ -794,6 +857,7 @@ function SourcesStep(props: {
   extracting: { done: number; total: number; label: string } | null;
   onExtract: () => void;
   extracted: boolean;
+  canContinue: boolean;
   onContinue: () => void;
 }) {
   const { sources, setSources, extracting } = props;
@@ -852,7 +916,7 @@ function SourcesStep(props: {
           </p>
         )}
         <div className="flex items-center gap-2">
-          {props.extracted && !extracting && (
+          {props.canContinue && !extracting && (
             <Button variant="outline" onClick={props.onContinue}>
               Continue to review <ArrowRight />
             </Button>
@@ -973,6 +1037,7 @@ function SourceCard({
 /* ───────────────────────────── Step 2: Review ───────────────────────────── */
 
 function ReviewStep(props: {
+  hasDocuments: boolean;
   modules: string[];
   setModules: React.Dispatch<React.SetStateAction<string[]>>;
   facts: Fact[];
@@ -1102,10 +1167,12 @@ function ReviewStep(props: {
           title="Rulebook switches"
           description="These switch requirements on or off. The AI fills them from all the documents; check each one and confirm it."
           actions={
-            <Button size="sm" variant="outline" onClick={props.onScan} disabled={props.scanning}>
-              {props.scanning ? <Loader2 className="animate-spin" /> : <Sparkles />}
-              {props.scanning ? "Reading…" : "Fill from documents"}
-            </Button>
+            props.hasDocuments && (
+              <Button size="sm" variant="outline" onClick={props.onScan} disabled={props.scanning}>
+                {props.scanning ? <Loader2 className="animate-spin" /> : <Sparkles />}
+                {props.scanning ? "Reading…" : "Fill from documents"}
+              </Button>
+            )
           }
         >
           <div className="divide-y">

@@ -1,3 +1,4 @@
+import type { TierSnapshot } from "@/lib/tiers";
 import type { RequirementField } from "@/lib/requirement-content";
 
 export interface ProjectRow {
@@ -10,6 +11,7 @@ export interface ProjectRow {
   updated_at?: string;
   archived_at?: string | null;
   archived_by?: string | null;
+  tier_snapshot?: TierSnapshot | null;
 }
 
 export interface RequirementRow {
@@ -48,6 +50,15 @@ export interface VerificationRow {
   message: string | null;
   verified_by: string;
   created_at: string;
+}
+
+/** An answer still being typed. Only ever shown to the person typing it. */
+export interface StepDraft {
+  requirement_id: string;
+  fields: Record<string, string>;
+  value: string;
+  stuck: boolean;
+  version: number;
 }
 
 /** The client's latest message on this step was "I can't do this yet". */

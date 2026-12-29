@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { staffOnly } from "@/functions/guards";
+import type { SaveDraftInput } from "@/server/drafts";
 import type {
   CreateProjectFromFactsInput,
   ProjectIdsInput,
@@ -24,9 +25,9 @@ export const getProjectPortalDataFn = createServerFn({ method: "GET" })
   .validator((projectId: string) => projectId)
   .handler(async ({ data }) => {
     const { requireProjectAccess } = await import("@/server/auth");
-    await requireProjectAccess(data);
+    const user = await requireProjectAccess(data);
     const { getProjectPortalDataFn: run } = await import("@/server/projects");
-    return run({ data });
+    return run({ data, userId: user.id });
   });
 
 export const getProjectDetailFn = createServerFn({ method: "GET" })
@@ -41,9 +42,18 @@ export const submitRequirementFn = createServerFn({ method: "POST" })
   .validator((input: SubmitRequirementInput) => input)
   .handler(async ({ data }) => {
     const { requireProjectAccess } = await import("@/server/auth");
-    await requireProjectAccess(data.projectId);
+    const user = await requireProjectAccess(data.projectId);
     const { submitRequirementFn: run } = await import("@/server/projects");
-    return run({ data });
+    return run({ data, userId: user.id });
+  });
+
+export const saveDraftFn = createServerFn({ method: "POST" })
+  .validator((input: SaveDraftInput) => input)
+  .handler(async ({ data }) => {
+    const { requireProjectAccess } = await import("@/server/auth");
+    const user = await requireProjectAccess(data.projectId);
+    const { saveDraftFn: run } = await import("@/server/drafts");
+    return run({ data, userId: user.id });
   });
 
 export const archiveProjectsFn = createServerFn({ method: "POST" })

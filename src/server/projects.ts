@@ -4,7 +4,9 @@ import {
   resolveActiveModules,
   type RequirementTemplate,
 } from "@/lib/rulebook-engine";
-import { FACT_CATALOG, isPlaceholderValue } from "@/lib/fact-catalog";
+import { FACT_CATALOG, isPlaceholderValue, RULEBOOK_SWITCHES } from "@/lib/fact-catalog";
+import { tierChanges, type Tier, type TierSnapshot } from "@/lib/tiers";
+import { getTier } from "@/server/tiers";
 import { MODULE_LABELS } from "@/lib/domain";
 import {
   assertNotArchived,
@@ -17,7 +19,8 @@ import {
 import { detailsForPortal } from "@/server/business-details";
 import { runAutoChecks } from "@/server/auto-checks";
 import { buildPortalView } from "@/lib/portal-view";
-import type { EvidenceRow, ProjectRow, RequirementRow } from "@/lib/types";
+import type { EvidenceRow, ProjectRow, RequirementRow, StepDraft } from "@/lib/types";
+import { clearDraft, draftsForPortal } from "@/server/drafts";
 import { REQUIREMENT_CONTENT, type RequirementField } from "@/lib/requirement-content";
 import {
   coveredFromRequirements,
@@ -102,6 +105,8 @@ const createSchema = z.object({
     .array(z.object({ name: z.string().max(300), module: z.string().max(40) }))
     .max(60)
     .default([]),
+  /** Set when the onboarding started from a tier. */
+  tierId: z.string().uuid().optional(),
 });
 
 /**
@@ -112,6 +117,7 @@ function buildScopeSummary(
   modules: string[],
   deliverables: Array<{ name: string; module: string }>,
   facts: Array<{ key: string; value: string }>,
+  notIncluded: string[] = [],
 ): string {
   const labels = new Map(FACT_CATALOG.map((f) => [f.key, f.label]));
   const lines: string[] = [];
@@ -121,6 +127,10 @@ function buildScopeSummary(
   if (deliverables.length) {
     lines.push("", "Deliverables:");
     for (const d of deliverables) lines.push(`• ${d.name}`);
+  }
+  if (notIncluded.length) {
+    lines.push("", "Not included:");
+    for (const n of notIncluded) lines.push(`• ${n}`);
   }
   const show = [
     "core.locations",
@@ -143,6 +153,34 @@ function buildScopeSummary(
   return lines.join("\n");
 }
 
+/** The project's own copy of its tier, with what staff changed for this client. */
+function snapshotTier(tier: Tier, data: z.output<typeof createSchema>): TierSnapshot {
+  const switches = Object.fromEntries(
+    data.facts
+      .filter(
+        (f) => f.confirmed && f.value.trim() && RULEBOOK_SWITCHES.some((s) => s.key === f.key),
+      )
+      .map((f) => [f.key, f.value.trim()]),
+  );
+  const { name, modules, deliverables, not_included } = tier;
+  return {
+    name,
+    modules,
+    switches: tier.switches,
+    deliverables,
+    not_included,
+    changes: tierChanges(
+      tier,
+      {
+        modules: data.modulesDetected,
+        switches,
+        deliverables: data.deliverables.map((d) => d.name),
+      },
+      (m) => MODULE_LABELS[m] ?? m,
+    ),
+  };
+}
+
 export type CreateProjectFromFactsInput = z.input<typeof createSchema>;
 
 export async function createProjectAndGenerateRequirementsFn(input: {
@@ -151,6 +189,9 @@ export async function createProjectAndGenerateRequirementsFn(input: {
   const data = createSchema.parse(input.data);
   const supabase = getServiceSupabase();
   const warnings: string[] = [];
+
+  const tier = data.tierId ? await getTier(data.tierId) : null;
+  if (data.tierId && !tier) throw new Error("That tier no longer exists. Please choose another.");
 
   // 1. Create the client and its project
   const { data: client, error: clientErr } = await supabase
@@ -167,6 +208,7 @@ export async function createProjectAndGenerateRequirementsFn(input: {
       client_business_name: data.projectName,
       status: "onboarding",
       current_gate: "access_compliance",
+      ...(tier ? { tier_id: tier.id, tier_snapshot: snapshotTier(tier, data) } : {}),
     })
     .select()
     .single();
@@ -250,6 +292,7 @@ export async function createProjectAndGenerateRequirementsFn(input: {
         activeModules,
         data.deliverables,
         confirmedFacts.map((f) => ({ key: f.key, value: f.value })),
+        tier?.not_included,
       ),
     ],
   ];
@@ -341,6 +384,7 @@ export async function createProjectAndGenerateRequirementsFn(input: {
   await recomputeProjectGates(supabase, projectId);
   await logEvent(supabase, projectId, "Mahad", "project_created", {
     modules: activeModules,
+    ...(tier ? { tier: tier.name } : {}),
     facts: confirmedFacts.length,
     requirements: generated.length,
     custom_questions: questionsSaved,
@@ -372,7 +416,7 @@ const PREFILL_FACT_KEYS = [
   "booking.platform",
 ];
 
-export async function getProjectPortalDataFn(input: { data: string }) {
+export async function getProjectPortalDataFn(input: { data: string; userId: string }) {
   const projectId = projectIdSchema.parse(input.data);
   const supabase = getServiceSupabase();
 
@@ -399,14 +443,20 @@ export async function getProjectPortalDataFn(input: { data: string }) {
   for (const r of [project, requirements, evidence, facts]) if (r.error) throw r.error;
   // An archived project gives nothing away, so there's nothing to look up.
   const open = project.data && !project.data.archived_at;
-  const details = await detailsForPortal(open ? (project.data.client_id as string | null) : null);
-  return buildPortalView(
+  const [details, drafts] = await Promise.all([
+    detailsForPortal(open ? (project.data.client_id as string | null) : null),
+    open
+      ? draftsForPortal(projectId, input.userId)
+      : { mine: [] as StepDraft[], startedByOthers: [] as string[] },
+  ]);
+  const view = buildPortalView(
     project.data as ProjectRow | null,
     (requirements.data ?? []) as RequirementRow[],
     (evidence.data ?? []) as EvidenceRow[],
     (facts.data ?? []) as Array<{ fact_key: string; value: unknown }>,
     details,
   );
+  return { ...view, drafts: drafts.mine, startedByOthers: drafts.startedByOthers };
 }
 
 export async function getProjectDetailFn(input: { data: string }) {
@@ -458,6 +508,8 @@ const submitSchema = z
     fields: z.record(z.string().max(80), z.string().max(20_000)).default({}),
     /** "I can't do this yet": the client explains in value what's in the way. */
     stuck: z.boolean().default(false),
+    /** When the answer on this person's page was sent; null if there was none. */
+    lastAnswerAt: z.string().max(40).nullable().optional(),
   })
   .refine((d) => !d.stuck || d.value.trim().length > 0, {
     message: "Tell us what's in the way so we can help.",
@@ -465,7 +517,7 @@ const submitSchema = z
 
 export type SubmitRequirementInput = z.input<typeof submitSchema>;
 
-export async function submitRequirementFn(input: { data: SubmitRequirementInput }) {
+export async function submitRequirementFn(input: { data: SubmitRequirementInput; userId: string }) {
   const data = submitSchema.parse(input.data);
   const supabase = getServiceSupabase();
 
@@ -483,6 +535,22 @@ export async function submitRequirementFn(input: { data: SubmitRequirementInput 
     throw new Error("This step is already complete.");
   }
 
+  // Two people on the same step: the second is told, not saved over the first.
+  if (data.lastAnswerAt !== undefined) {
+    const { data: last, error } = await supabase
+      .from("evidence")
+      .select("created_at")
+      .eq("requirement_id", data.requirementId)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error) throw error;
+    if (last && Date.parse(last.created_at) > Date.parse(data.lastAnswerAt ?? "1970-01-01"))
+      throw new Error(
+        "Someone else sent an answer for this step while you were typing. Reload the page to see it. Your text is saved.",
+      );
+  }
+
   const { error: evErr } = await supabase.from("evidence").insert({
     requirement_id: data.requirementId,
     project_id: data.projectId,
@@ -490,6 +558,7 @@ export async function submitRequirementFn(input: { data: SubmitRequirementInput 
     payload: { value: data.value, fields: data.stuck ? {} : data.fields, stuck: data.stuck },
   });
   if (evErr) throw evErr;
+  await clearDraft(data.requirementId, input.userId);
 
   // Stuck: no checks, straight to Mahad with the client's explanation.
   if (data.stuck) {
