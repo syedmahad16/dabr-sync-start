@@ -18,7 +18,8 @@ Wait for each to succeed before running the next.
 7. `migrations/006_server_role_grants.sql`
 8. `migrations/007_archive_projects.sql`
 9. `migrations/008_clients_staff_access.sql`
-10. `seed.sql`
+10. `migrations/009_business_details.sql`
+11. `seed.sql`
 
 `schema.sql` alone is not enough. It is the original starting point and the
 migrations bring it up to date (for example, 005 allows the `ai_chat` module).
@@ -38,7 +39,7 @@ select
 
 Run only the migrations it hasn't had yet, in number order. Test database first,
 live database only after the task's checks pass. Run a migration **before**
-publishing the app version that needs it. Migrations 001 to 008 are safe
+publishing the app version that needs it. Migrations 001 to 009 are safe
 to run more than once.
 
 `seed.sql` is also safe to run again and never creates duplicates, but it resets
