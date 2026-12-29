@@ -18,6 +18,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { useDraft, type DraftStatus } from "@/components/app/use-draft";
+import { answerLines, firstUnfinished, pageErrors, splitIntoPages } from "@/lib/form-pages";
 import { ClientShell } from "@/components/app/client-shell";
 import { askClientHelp, ClientHelp } from "@/components/app/client-help";
 import type { PortalStep } from "@/lib/portal-view";
@@ -625,6 +626,29 @@ function StepForm({
   const [confirmed, setConfirmed] = useState(false);
   const [touched, setTouched] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  // Long steps go one topic at a time and end with a check of all the answers.
+  const pages = usesFields ? splitIntoPages(fields) : [];
+  const paged = pages.length > 1;
+  const [page, setPage] = useState(() => {
+    if (!paged || (!draft && (req.status !== "rejected" || replied))) return 0;
+    const next = firstUnfinished(pages, values);
+    return next === -1 ? pages.length : next;
+  });
+  const onCheckPage = paged && page >= pages.length;
+  const heading = useRef<HTMLHeadingElement>(null);
+  function goTo(i: number) {
+    setPage(i);
+    setTouched(false);
+    // Screen readers and keyboard users start at the top of the new page.
+    window.setTimeout(() => {
+      heading.current?.focus({ preventScroll: true });
+      heading.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+    }, 0);
+  }
+  function next() {
+    if (Object.values(pageErrors(pages[page], values)).some(Boolean)) setTouched(true);
+    else goTo(page + 1);
+  }
   const saving = useDraft({
     projectId,
     requirementId: req.id,
@@ -650,6 +674,14 @@ function StepForm({
         : notes.trim().length > 0;
 
   async function submit() {
+    if (paged && !stuck) {
+      const missing = firstUnfinished(pages, values);
+      if (missing !== -1) {
+        goTo(missing);
+        setTouched(true);
+        return;
+      }
+    }
     setTouched(true);
     if (!canSubmit) return;
     setSubmitting(true);
@@ -701,7 +733,17 @@ function StepForm({
   }
 
   return (
-    <div className="rounded-2xl border bg-card shadow-raised animate-fade-up">
+    <form
+      noValidate
+      onSubmit={(e) => {
+        // Enter moves on, the same as pressing the main button.
+        e.preventDefault();
+        if (submitting) return;
+        if (paged && !onCheckPage && !stuck) next();
+        else void submit();
+      }}
+      className="rounded-2xl border bg-card shadow-raised animate-fade-up"
+    >
       <div className="border-b px-6 py-5">
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span className="rounded-full bg-brand-soft px-2.5 py-0.5 font-medium text-primary">
@@ -845,24 +887,76 @@ function StepForm({
           </div>
         )}
 
-        {usesFields && !stuck && (
+        {paged && !stuck && (
+          <div>
+            <p className="text-xs text-muted-foreground">
+              {onCheckPage ? "Last step" : `Page ${page + 1} of ${pages.length}`}
+            </p>
+            <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-muted" aria-hidden>
+              <div
+                className="h-full rounded-full bg-primary transition-all"
+                style={{ width: `${(Math.min(page, pages.length) / pages.length) * 100}%` }}
+              />
+            </div>
+            <h3
+              ref={heading}
+              tabIndex={-1}
+              className="mt-4 text-lg font-semibold tracking-tight outline-none"
+            >
+              {onCheckPage ? "Check your answers" : pages[page].title}
+            </h3>
+          </div>
+        )}
+
+        {usesFields && !stuck && !onCheckPage && (
           <div className="grid gap-x-4 gap-y-5 sm:grid-cols-2">
-            {fields.map((f) => (
-              <div key={f.key} className={cn("contents")}>
-                {f.section && (
-                  <h3 className="border-b pb-1.5 pt-2 text-xs font-semibold uppercase tracking-wider text-primary sm:col-span-2">
-                    {f.section}
-                  </h3>
-                )}
-                <div className={cn(!f.half && "sm:col-span-2")}>
-                  <FieldBlock
-                    field={f}
-                    value={values[f.key] ?? ""}
-                    onChange={(val) => setValues((v) => ({ ...v, [f.key]: val }))}
-                    error={touched ? errors[f.key] : null}
-                  />
-                </div>
+            {(paged ? pages[page].fields : fields).map((f) => (
+              <div key={f.key} className={cn(!f.half && "sm:col-span-2")}>
+                <FieldBlock
+                  field={f}
+                  value={values[f.key] ?? ""}
+                  onChange={(val) => setValues((v) => ({ ...v, [f.key]: val }))}
+                  error={touched ? errors[f.key] : null}
+                />
               </div>
+            ))}
+          </div>
+        )}
+
+        {onCheckPage && !stuck && (
+          <div className="divide-y rounded-lg border">
+            {pages.map((p, i) => (
+              <section key={i} className="px-4 py-3 text-sm">
+                <div className="flex items-start justify-between gap-3">
+                  <h4 className="font-medium">{p.title}</h4>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => goTo(i)}
+                    aria-label={`Change ${p.title}`}
+                  >
+                    Change
+                  </Button>
+                </div>
+                <dl className="space-y-1.5">
+                  {p.fields.map((f) => {
+                    const lines = answerLines(f, values[f.key]);
+                    return (
+                      <div key={f.key}>
+                        {f.label !== p.title && (
+                          <dt className="text-xs text-muted-foreground">{f.label}</dt>
+                        )}
+                        <dd className="break-words">
+                          {lines.length
+                            ? lines.map((l, k) => <div key={k}>{l}</div>)
+                            : "Left empty"}
+                        </dd>
+                      </div>
+                    );
+                  })}
+                </dl>
+              </section>
             ))}
           </div>
         )}
@@ -897,7 +991,7 @@ function StepForm({
           </label>
         )}
 
-        {(isAccess || isApproval || usesFields) && !stuck && (
+        {(isAccess || isApproval || (usesFields && (!paged || onCheckPage))) && !stuck && (
           <div className="space-y-1.5">
             <Label htmlFor="notes" className="text-muted-foreground">
               Anything we should know? <span className="font-normal">(optional)</span>
@@ -938,9 +1032,14 @@ function StepForm({
               {stuck ? "Back to the form" : "I can't do this yet"}
             </Button>
           )}
+          {paged && !stuck && page > 0 && (
+            <Button type="button" variant="outline" size="lg" onClick={() => goTo(page - 1)}>
+              Back
+            </Button>
+          )}
           <Button
-            onClick={submit}
-            disabled={submitting || (touched && !canSubmit)}
+            type="submit"
+            disabled={submitting || (!paged && touched && !canSubmit)}
             size="lg"
             className="px-6"
           >
@@ -951,12 +1050,16 @@ function StepForm({
                 ? "I've granted access"
                 : isApproval
                   ? "Approve"
-                  : "Submit"}
+                  : paged && !onCheckPage
+                    ? page === pages.length - 1
+                      ? "Check answers"
+                      : "Next"
+                    : "Submit"}
             {!submitting && <ArrowRight />}
           </Button>
         </div>
       </div>
-    </div>
+    </form>
   );
 }
 
