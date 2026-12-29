@@ -9,8 +9,8 @@ const linkClass =
 const activeProps = { className: "bg-brand-soft text-primary" };
 
 /**
- * The client's layout. Performance joins the menu when it's built. Staff see it
- * too when they open a client's portal.
+ * The client's layout. Performance is in the menu once staff switch it on. Staff
+ * see this layout too when they open a client's portal.
  */
 export function ClientShell({ me, children }: { me: Me; children: ReactNode }) {
   const staff = me.role === "staff";
@@ -47,6 +47,11 @@ export function ClientShell({ me, children }: { me: Me; children: ReactNode }) {
                     <Link to="/details" className={linkClass} activeProps={activeProps}>
                       Business details
                     </Link>
+                    {me.clients.some((c) => c.performance) && (
+                      <Link to="/performance" className={linkClass} activeProps={activeProps}>
+                        Performance
+                      </Link>
+                    )}
                   </>
                 )}
                 <SignOutButton />

@@ -7,6 +7,7 @@ import {
   KeyRound,
   Layers,
   LayoutDashboard,
+  Mail,
   Menu,
   Mic,
   Sparkles,
@@ -25,6 +26,7 @@ const NAV = [
   { to: "/tiers", label: "Tiers", icon: Layers, exact: false },
   { to: "/voices", label: "Voices", icon: Mic, exact: false },
   { to: "/guides", label: "Access guides", icon: KeyRound, exact: false },
+  { to: "/email", label: "Email", icon: Mail, exact: false },
   { to: "/usage", label: "AI usage", icon: Gauge, exact: false },
 ] as const;
 

@@ -1,8 +1,8 @@
 import { getRequestUrl } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { getAuthClient, requireUser, type SignedInUser } from "@/server/auth";
-import { getEnv, getServiceSupabase } from "@/server/db";
-import { emailConfigured, sendLinkEmail } from "@/server/email";
+import { getServiceSupabase } from "@/server/db";
+import { emailConfigured, savedAppUrl, sendLinkEmail } from "@/server/email";
 
 const INVITE_DAYS = 7;
 const emailSchema = z.string().trim().toLowerCase().email("Enter a valid email address.").max(200);
@@ -24,9 +24,9 @@ function newToken(): string {
   ).join("");
 }
 
-function appUrl(path: string): string {
+async function appUrl(path: string): Promise<string> {
   const base =
-    getEnv().APP_URL || getRequestUrl({ xForwardedHost: true, xForwardedProto: true }).origin;
+    (await savedAppUrl()) || getRequestUrl({ xForwardedHost: true, xForwardedProto: true }).origin;
   return new URL(path, base).toString();
 }
 
@@ -58,7 +58,7 @@ export async function listClientsFn(input: {
       .eq("id", projectId)
       .maybeSingle();
     if (error) throw error;
-    if (!data?.client_id) return { clients: [], emailConfigured: emailConfigured() };
+    if (!data?.client_id) return { clients: [], emailConfigured: await emailConfigured() };
     clientId = String(data.client_id);
   }
   let query = supabase
@@ -71,7 +71,7 @@ export async function listClientsFn(input: {
   const { data, error } = await query;
   if (error) throw error;
   return {
-    emailConfigured: emailConfigured(),
+    emailConfigured: await emailConfigured(),
     clients: (data ?? []).map((c) => ({
       id: String(c.id),
       name: String(c.name),
@@ -123,7 +123,7 @@ export async function inviteMemberFn(input: { data: { clientId: string; email: s
     { onConflict: "client_id,invited_email" },
   );
   if (saveErr) throw saveErr;
-  const link = appUrl(`/invite?token=${token}`);
+  const link = await appUrl(`/invite?token=${token}`);
   const emailed = await sendLinkEmail({
     to: email,
     subject: "Your DABR client portal",
@@ -244,7 +244,7 @@ async function resetLink(email: string): Promise<string | null> {
     email,
   });
   if (error || !data.properties) return null;
-  return appUrl(`/reset-password?token=${encodeURIComponent(data.properties.hashed_token)}`);
+  return await appUrl(`/reset-password?token=${encodeURIComponent(data.properties.hashed_token)}`);
 }
 
 /** Staff copy this for a client who forgot their password. Never for a staff login. */
@@ -274,7 +274,7 @@ export async function createResetLinkFn(input: { data: { memberId: string } }) {
 /** Always answers the same, so nobody can find out who has a login. */
 export async function requestPasswordResetFn(input: { data: { email: string } }) {
   const email = emailSchema.safeParse(input.data.email);
-  if (!emailConfigured()) return { emailed: false };
+  if (!(await emailConfigured())) return { emailed: false };
   if (email.success) {
     const link = await resetLink(email.data);
     if (link)

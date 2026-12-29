@@ -175,7 +175,7 @@ export async function getClientRecordFn(input: { data: { clientId: string } }) {
   const [client, projects, versions, details] = await Promise.all([
     supabase
       .from("clients")
-      .select("id, name, status, timezone, payment_url, active_slots")
+      .select("id, name, status, timezone, payment_url, active_slots, reminders_paused")
       .eq("id", clientId)
       .maybeSingle(),
     supabase
@@ -245,6 +245,7 @@ export async function getClientRecordFn(input: { data: { clientId: string } }) {
       timezone: String(client.data.timezone),
       paymentUrl: (client.data.payment_url as string | null) ?? "",
       activeSlots: Number(client.data.active_slots),
+      remindersPaused: Boolean(client.data.reminders_paused),
     },
     projects: (projects.data ?? []).map((p) => ({
       id: String(p.id),

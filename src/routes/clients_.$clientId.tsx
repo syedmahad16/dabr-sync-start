@@ -15,17 +15,19 @@ import {
 import { BusinessDetails } from "@/components/app/business-details";
 import { ClientActivity } from "@/components/app/client-activity";
 import { ClientAccessPanel } from "@/components/app/client-access";
+import { PerformanceSetup } from "@/components/app/performance-setup";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { setPaymentLinkFn } from "@/functions/access-guides";
 import { listClientsFn } from "@/functions/auth";
 import { getClientRecordFn } from "@/functions/business-details";
+import { pauseRemindersFn } from "@/functions/email";
 import { setSlotsFn } from "@/functions/tickets";
 import { computeProgress, GATE_LABELS } from "@/lib/domain";
 import { staffPage } from "@/lib/page-access";
 
-const TABS = ["overview", "details", "onboarding", "activity"] as const;
+const TABS = ["overview", "details", "onboarding", "performance", "activity"] as const;
 type TabKey = (typeof TABS)[number];
 
 export const Route = createFileRoute("/clients_/$clientId")({
@@ -79,6 +81,7 @@ function ClientPage() {
               <TabsTrigger value="overview">Overview</TabsTrigger>
               <TabsTrigger value="details">Business details</TabsTrigger>
               <TabsTrigger value="onboarding">Onboarding ({projects.length})</TabsTrigger>
+              <TabsTrigger value="performance">Performance</TabsTrigger>
               <TabsTrigger value="activity">Activity</TabsTrigger>
             </TabsList>
 
@@ -128,6 +131,11 @@ function ClientPage() {
                 </Panel>
               </div>
               <Slots clientId={clientId} current={record.client.activeSlots} onSaved={refresh} />
+              <Reminders
+                clientId={clientId}
+                paused={record.client.remindersPaused}
+                onSaved={refresh}
+              />
               <PaymentLink
                 key={record.client.paymentUrl}
                 clientId={clientId}
@@ -182,6 +190,10 @@ function ClientPage() {
                   ))}
                 </ul>
               </Panel>
+            </TabsContent>
+
+            <TabsContent value="performance" className="mt-5">
+              <PerformanceSetup clientId={clientId} />
             </TabsContent>
 
             <TabsContent value="activity" className="mt-5">
@@ -247,6 +259,45 @@ function Slots({
           ))}
         </select>
       </label>
+    </Panel>
+  );
+}
+
+function Reminders({
+  clientId,
+  paused,
+  onSaved,
+}: {
+  clientId: string;
+  paused: boolean;
+  onSaved: () => Promise<unknown>;
+}) {
+  const [busy, setBusy] = useState(false);
+  async function toggle() {
+    setBusy(true);
+    try {
+      await pauseRemindersFn({ data: { clientId, paused: !paused } });
+      await onSaved();
+      toast.success(paused ? "Reminders are on" : "Reminders are paused");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't save");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Panel
+      title="Onboarding reminders"
+      description="One email after 2, 4 and 6 quiet days, while steps are waiting for them."
+      actions={
+        <Button size="sm" variant="outline" disabled={busy} onClick={toggle}>
+          {paused ? "Turn on" : "Pause"}
+        </Button>
+      }
+    >
+      <p className="text-sm">
+        {paused ? "Paused for this client." : "On, once email is connected."}
+      </p>
     </Panel>
   );
 }
