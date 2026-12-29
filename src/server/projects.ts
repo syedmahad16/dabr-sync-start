@@ -7,9 +7,11 @@ import {
 import { FACT_CATALOG, isPlaceholderValue } from "@/lib/fact-catalog";
 import { MODULE_LABELS } from "@/lib/domain";
 import {
+  assertNotArchived,
   getServiceSupabase,
   isMissingColumnError,
   logEvent,
+  NOT_AVAILABLE_MESSAGE,
   recomputeProjectGates,
 } from "@/server/db";
 import { runAutoChecks } from "@/server/auto-checks";
@@ -390,6 +392,17 @@ export async function getProjectPortalDataFn(input: { data: string }) {
       .in("fact_key", PREFILL_FACT_KEYS),
   ]);
   if (error) throw error;
+  // Archived: send nothing about the project to the client's browser.
+  if (project?.archived_at) {
+    return {
+      project: null,
+      archived: true,
+      requirements: [],
+      gates: [],
+      evidence: [],
+      facts: [],
+    };
+  }
 
   // Clients never see "GHL": it's the Dabr Platform to them (incl. AI-written questions).
   const forClient = (requirements ?? []).map((r) => ({
@@ -401,6 +414,7 @@ export async function getProjectPortalDataFn(input: { data: string }) {
   }));
   return {
     project,
+    archived: false,
     requirements: forClient,
     gates: gates ?? [],
     evidence: evidence ?? [],
@@ -470,6 +484,8 @@ export type SubmitRequirementInput = z.input<typeof submitSchema>;
 export async function submitRequirementFn(input: { data: SubmitRequirementInput }) {
   const data = submitSchema.parse(input.data);
   const supabase = getServiceSupabase();
+
+  await assertNotArchived(supabase, data.projectId, NOT_AVAILABLE_MESSAGE);
 
   const { data: req, error: reqErr } = await supabase
     .from("requirements")
@@ -591,24 +607,50 @@ export async function submitRequirementFn(input: { data: SubmitRequirementInput 
   };
 }
 
-const deleteSchema = z.object({
+const projectIdsSchema = z.object({
   projectIds: z.array(z.string().uuid()).min(1).max(200),
 });
 
-export type DeleteProjectsInput = z.input<typeof deleteSchema>;
+export type ProjectIdsInput = z.input<typeof projectIdsSchema>;
+
+function archiveError(error: unknown): Error {
+  return isMissingColumnError(error)
+    ? new Error(
+        "Archiving isn't set up yet: run supabase/migrations/007_archive_projects.sql in the Supabase SQL editor.",
+      )
+    : (error as Error);
+}
 
 /**
- * Permanently deletes onboardings. Requirements, answers, checks, gates, facts
- * and history go with them (the tables cascade on project_id).
+ * Hides onboardings from the dashboard, review queue and client portal.
+ * Nothing is deleted: answers, checks, facts and history stay for a restore.
  */
-export async function deleteProjectsFn(input: { data: z.input<typeof deleteSchema> }) {
-  const data = deleteSchema.parse(input.data);
+export async function archiveProjectsFn(input: { data: ProjectIdsInput }) {
+  const data = projectIdsSchema.parse(input.data);
   const supabase = getServiceSupabase();
-  const { data: deleted, error } = await supabase
+  const { data: rows, error } = await supabase
     .from("projects")
-    .delete()
+    .update({ archived_at: new Date().toISOString(), archived_by: "Mahad" })
     .in("id", data.projectIds)
+    .is("archived_at", null)
     .select("id");
-  if (error) throw error;
-  return { deleted: (deleted ?? []).length };
+  if (error) throw archiveError(error);
+  const ids = (rows ?? []).map((r) => String(r.id));
+  await Promise.all(ids.map((id) => logEvent(supabase, id, "Mahad", "project_archived")));
+  return { archived: ids.length };
+}
+
+export async function restoreProjectsFn(input: { data: ProjectIdsInput }) {
+  const data = projectIdsSchema.parse(input.data);
+  const supabase = getServiceSupabase();
+  const { data: rows, error } = await supabase
+    .from("projects")
+    .update({ archived_at: null, archived_by: null })
+    .in("id", data.projectIds)
+    .not("archived_at", "is", null)
+    .select("id");
+  if (error) throw archiveError(error);
+  const ids = (rows ?? []).map((r) => String(r.id));
+  await Promise.all(ids.map((id) => logEvent(supabase, id, "Mahad", "project_restored")));
+  return { restored: ids.length };
 }

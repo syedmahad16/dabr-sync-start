@@ -8,6 +8,8 @@ export interface ProjectRow {
   current_gate: string;
   created_at: string;
   updated_at?: string;
+  archived_at?: string | null;
+  archived_by?: string | null;
 }
 
 export interface RequirementRow {

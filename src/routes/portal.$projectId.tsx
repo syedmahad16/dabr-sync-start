@@ -19,7 +19,7 @@ import {
 import { BrandMark } from "@/components/app/app-shell";
 import { askClientHelp, ClientHelp } from "@/components/app/client-help";
 import { clientContent, clientText } from "@/lib/client-brand";
-import { ErrorBlock, LoadingBlock, ProgressRing } from "@/components/app/bits";
+import { EmptyState, ErrorBlock, LoadingBlock, ProgressRing } from "@/components/app/bits";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -232,6 +232,16 @@ function ClientPortalPage() {
     return (
       <PortalFrame>
         <LoadingBlock label="Loading your onboarding…" />
+      </PortalFrame>
+    );
+  }
+  if (query.data?.archived) {
+    return (
+      <PortalFrame>
+        <EmptyState
+          title="This onboarding isn't available"
+          description="It isn't open right now. If you think it should be, please contact DABR."
+        />
       </PortalFrame>
     );
   }

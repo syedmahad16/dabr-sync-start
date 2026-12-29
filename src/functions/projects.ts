@@ -1,11 +1,11 @@
 import { createServerFn } from "@tanstack/react-start";
 import type {
   CreateProjectFromFactsInput,
-  DeleteProjectsInput,
+  ProjectIdsInput,
   SubmitRequirementInput,
 } from "@/server/projects";
 
-export type { CreateProjectFromFactsInput, DeleteProjectsInput, SubmitRequirementInput };
+export type { CreateProjectFromFactsInput, ProjectIdsInput, SubmitRequirementInput };
 
 /**
  * Client-safe wrappers. The implementation lives in src/server/projects.ts and
@@ -39,9 +39,16 @@ export const submitRequirementFn = createServerFn({ method: "POST" })
     return run({ data });
   });
 
-export const deleteProjectsFn = createServerFn({ method: "POST" })
-  .validator((input: DeleteProjectsInput) => input)
+export const archiveProjectsFn = createServerFn({ method: "POST" })
+  .validator((input: ProjectIdsInput) => input)
   .handler(async ({ data }) => {
-    const { deleteProjectsFn: run } = await import("@/server/projects");
+    const { archiveProjectsFn: run } = await import("@/server/projects");
+    return run({ data });
+  });
+
+export const restoreProjectsFn = createServerFn({ method: "POST" })
+  .validator((input: ProjectIdsInput) => input)
+  .handler(async ({ data }) => {
+    const { restoreProjectsFn: run } = await import("@/server/projects");
     return run({ data });
   });

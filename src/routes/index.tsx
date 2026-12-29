@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { copyPortalLink } from "@/lib/portal-link";
 import {
+  Archive,
   ArrowRight,
   CheckCircle2,
   ClipboardCheck,
@@ -16,7 +17,6 @@ import {
   Plus,
   RotateCcw,
   Search,
-  Trash2,
   X,
 } from "lucide-react";
 import { AppShell, PageHeader } from "@/components/app/app-shell";
@@ -30,9 +30,10 @@ import {
   timeAgo,
 } from "@/components/app/bits";
 import {
-  DeleteProjectsDialog,
-  type DeletableProject,
-} from "@/components/app/delete-projects-dialog";
+  ArchiveProjectsDialog,
+  type ArchivableProject,
+} from "@/components/app/archive-projects-dialog";
+import { RestoreProjectButton } from "@/components/app/restore-project-button";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -52,7 +53,7 @@ export const Route = createFileRoute("/")({
   component: DashboardPage,
 });
 
-type Filter = "all" | "review" | "client" | "sent_back" | "ready";
+type Filter = "all" | "review" | "client" | "sent_back" | "ready" | "archived";
 type Sort = "newest" | "oldest" | "name" | "least_progress";
 
 const FILTERS: Array<{ key: Filter; label: string }> = [
@@ -61,6 +62,7 @@ const FILTERS: Array<{ key: Filter; label: string }> = [
   { key: "client", label: "With client" },
   { key: "sent_back", label: "Sent back" },
   { key: "ready", label: "Ready" },
+  { key: "archived", label: "Archived" },
 ];
 
 const ANSWERED = new Set(["submitted", "verified", "rejected"]);
@@ -74,11 +76,12 @@ function DashboardPage() {
   const [sort, setSort] = useState<Sort>("newest");
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [toDelete, setToDelete] = useState<DeletableProject[]>([]);
+  const [toArchive, setToArchive] = useState<ArchivableProject[]>([]);
 
   const view = useMemo(() => {
     if (!query.data) return null;
     const projects = query.data.projects as ProjectRow[];
+    const archived = query.data.archived as ProjectRow[];
     const reqs = query.data.requirements as RequirementRow[];
     const byProject = groupBy(reqs, (r) => r.project_id);
     const rows = projects.map((p) => {
@@ -105,9 +108,11 @@ function DashboardPage() {
       client: rows.filter((r) => r.waitingClient > 0).length,
       sent_back: rows.filter((r) => r.sentBack > 0).length,
       ready: rows.filter((r) => r.progress.allClear).length,
+      archived: archived.length,
     };
     return {
       rows,
+      archived,
       counts,
       totals: {
         active: rows.filter((r) => !r.progress.allClear).length,
@@ -138,6 +143,13 @@ function DashboardPage() {
     return [...list].sort(by[sort]);
   }, [view, search, filter, sort]);
 
+  const shownArchived = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return (view?.archived ?? [])
+      .filter((p) => p.name.toLowerCase().includes(q))
+      .sort((a, b) => (b.archived_at ?? "").localeCompare(a.archived_at ?? ""));
+  }, [view, search]);
+
   const allShownSelected = shown.length > 0 && shown.every((r) => selected.has(r.project.id));
 
   function toggle(id: string) {
@@ -154,16 +166,27 @@ function DashboardPage() {
     setSelected(new Set());
   }
 
-  function askDelete(ids: string[]) {
+  function chooseFilter(next: Filter) {
+    setFilter(next);
+    if (next === "archived") stopSelecting();
+  }
+
+  function askArchive(ids: string[]) {
     if (!view) return;
-    setToDelete(
+    setToArchive(
       view.rows
         .filter((r) => ids.includes(r.project.id))
-        .map((r) => ({ id: r.project.id, name: r.project.name, answered: r.answered })),
+        .map((r) => ({ id: r.project.id, name: r.project.name })),
     );
   }
 
-  function afterDelete(ids: string[]) {
+  function refresh() {
+    void queryClient.invalidateQueries({ queryKey: ["board"] });
+    void queryClient.invalidateQueries({ queryKey: ["project"] });
+    void queryClient.invalidateQueries({ queryKey: ["portal"] });
+  }
+
+  function afterArchive(ids: string[]) {
     queryClient.setQueryData(["board"], (old: typeof query.data) =>
       old
         ? {
@@ -176,7 +199,7 @@ function DashboardPage() {
         : old,
     );
     setSelected((prev) => new Set([...prev].filter((id) => !ids.includes(id))));
-    void queryClient.invalidateQueries({ queryKey: ["board"] });
+    refresh();
   }
 
   return (
@@ -254,7 +277,7 @@ function DashboardPage() {
             </Link>
           )}
 
-          {view.rows.length === 0 ? (
+          {view.rows.length === 0 && view.archived.length === 0 ? (
             <EmptyState
               icon={<FolderKanban />}
               title="No clients yet"
@@ -288,7 +311,7 @@ function DashboardPage() {
                       type="button"
                       role="tab"
                       aria-selected={filter === f.key}
-                      onClick={() => setFilter(f.key)}
+                      onClick={() => chooseFilter(f.key)}
                       className={cn(
                         "rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors",
                         filter === f.key
@@ -301,27 +324,29 @@ function DashboardPage() {
                     </button>
                   ))}
                 </div>
-                <div className="ml-auto flex items-center gap-2">
-                  <select
-                    value={sort}
-                    onChange={(e) => setSort(e.target.value as Sort)}
-                    className="h-9 rounded-md border bg-card px-2 text-xs"
-                    aria-label="Sort"
-                  >
-                    <option value="newest">Newest first</option>
-                    <option value="oldest">Oldest first</option>
-                    <option value="name">Name A–Z</option>
-                    <option value="least_progress">Least progress</option>
-                  </select>
-                  <Button
-                    variant={selecting ? "secondary" : "outline"}
-                    size="sm"
-                    onClick={() => (selecting ? stopSelecting() : setSelecting(true))}
-                  >
-                    {selecting ? <X /> : <ListChecks />}
-                    {selecting ? "Done" : "Select"}
-                  </Button>
-                </div>
+                {filter !== "archived" && (
+                  <div className="ml-auto flex items-center gap-2">
+                    <select
+                      value={sort}
+                      onChange={(e) => setSort(e.target.value as Sort)}
+                      className="h-9 rounded-md border bg-card px-2 text-xs"
+                      aria-label="Sort"
+                    >
+                      <option value="newest">Newest first</option>
+                      <option value="oldest">Oldest first</option>
+                      <option value="name">Name A–Z</option>
+                      <option value="least_progress">Least progress</option>
+                    </select>
+                    <Button
+                      variant={selecting ? "secondary" : "outline"}
+                      size="sm"
+                      onClick={() => (selecting ? stopSelecting() : setSelecting(true))}
+                    >
+                      {selecting ? <X /> : <ListChecks />}
+                      {selecting ? "Done" : "Select"}
+                    </Button>
+                  </div>
+                )}
               </div>
 
               {selecting && (
@@ -338,18 +363,46 @@ function DashboardPage() {
                   </span>
                   <Button
                     size="sm"
-                    variant="destructive"
                     className="ml-auto"
                     disabled={selected.size === 0}
-                    onClick={() => askDelete([...selected])}
+                    onClick={() => askArchive([...selected])}
                   >
-                    <Trash2 /> Delete{selected.size ? ` ${selected.size}` : ""}
+                    <Archive /> Archive{selected.size ? ` ${selected.size}` : ""}
                   </Button>
                 </div>
               )}
 
               {/* Rows */}
-              {shown.length === 0 ? (
+              {filter === "archived" ? (
+                shownArchived.length === 0 ? (
+                  <p className="px-4 py-12 text-center text-sm text-muted-foreground">
+                    {view.archived.length === 0
+                      ? "Nothing is archived."
+                      : "No archived onboardings match."}
+                  </p>
+                ) : (
+                  <ul className="divide-y">
+                    {shownArchived.map((p) => (
+                      <li key={p.id} className="flex flex-wrap items-center gap-4 px-4 py-3.5">
+                        <div className="min-w-0 flex-1">
+                          <Link
+                            to="/projects/$projectId"
+                            params={{ projectId: p.id }}
+                            className="truncate text-sm font-semibold hover:text-primary"
+                          >
+                            {p.name}
+                          </Link>
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            Archived {timeAgo(p.archived_at ?? p.created_at)}
+                            {p.archived_by ? ` by ${p.archived_by}` : ""}
+                          </p>
+                        </div>
+                        <RestoreProjectButton project={p} onRestored={refresh} />
+                      </li>
+                    ))}
+                  </ul>
+                )
+              ) : shown.length === 0 ? (
                 <p className="px-4 py-12 text-center text-sm text-muted-foreground">
                   No onboardings match.{" "}
                   <button
@@ -475,11 +528,8 @@ function DashboardPage() {
                                     </Link>
                                   </DropdownMenuItem>
                                   <DropdownMenuSeparator />
-                                  <DropdownMenuItem
-                                    className="text-danger focus:bg-danger-soft focus:text-danger"
-                                    onSelect={() => askDelete([project.id])}
-                                  >
-                                    <Trash2 /> Delete…
+                                  <DropdownMenuItem onSelect={() => askArchive([project.id])}>
+                                    <Archive /> Archive…
                                   </DropdownMenuItem>
                                 </DropdownMenuContent>
                               </DropdownMenu>
@@ -496,11 +546,11 @@ function DashboardPage() {
         </div>
       )}
 
-      <DeleteProjectsDialog
-        projects={toDelete}
-        open={toDelete.length > 0}
-        onOpenChange={(o) => !o && setToDelete([])}
-        onDeleted={afterDelete}
+      <ArchiveProjectsDialog
+        projects={toArchive}
+        open={toArchive.length > 0}
+        onOpenChange={(o) => !o && setToArchive([])}
+        onArchived={afterArchive}
       />
     </AppShell>
   );
