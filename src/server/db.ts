@@ -37,7 +37,7 @@ export function getServiceSupabase(): SupabaseClient {
  * dashboard's REST endpoint (…/rest/v1) or one with a trailing slash produces a
  * doubled path and PostgREST answers PGRST125 "Invalid path specified".
  */
-function normalizeSupabaseUrl(raw: string): string {
+export function normalizeSupabaseUrl(raw: string): string {
   // Tolerate a value pasted with quotes, whitespace or without a scheme.
   let url = raw
     .trim()
