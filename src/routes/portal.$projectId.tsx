@@ -13,6 +13,7 @@ import {
   KeyRound,
   Loader2,
   Lock,
+  MessageSquareReply,
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
@@ -41,7 +42,13 @@ import {
   validateField,
   type RequirementField,
 } from "@/lib/requirement-content";
-import { latestBy, type EvidenceRow, type ProjectRow, type RequirementRow } from "@/lib/types";
+import {
+  isStuck,
+  latestBy,
+  type EvidenceRow,
+  type ProjectRow,
+  type RequirementRow,
+} from "@/lib/types";
 
 export const Route = createFileRoute("/portal/$projectId")({
   component: ClientPortalPage,
@@ -195,12 +202,11 @@ function ClientPortalPage() {
       for (const [k, v] of Object.entries(ev.payload?.fields ?? {}))
         if (typeof v === "string" && v.trim()) answers.set(k, v);
     }
-    const isStuck = (r: RequirementRow) =>
-      Boolean((evidence.get(r.id)?.payload as { stuck?: boolean } | undefined)?.stuck);
+    const askedForHelp = (r: RequirementRow) => isStuck(evidence.get(r.id));
     const submitted = client.filter((r) => r.status === "submitted");
     // "I can't do this yet" answers are waiting on DABR to help, not under review.
-    const helping = submitted.filter(isStuck);
-    const inReview = submitted.filter((r) => !isStuck(r));
+    const helping = submitted.filter(askedForHelp);
+    const inReview = submitted.filter((r) => !askedForHelp(r));
     const done = client.filter((r) => r.status === "verified" || r.status === "waived");
     const waitingOnUs = reqs.filter(
       (r) =>
@@ -570,15 +576,18 @@ function StepForm({
   const isApproval = req.type === "approval";
   const usesFields = fields.length > 0 && !isAccess && !isApproval;
 
+  // They said "I can't do this yet" and DABR replied: there's no answer to
+  // correct, so the step starts fresh instead of repeating what was in the way.
+  const replied = req.status === "rejected" && isStuck(previous);
   // When a step was sent back, start from what they sent last time.
   const [values, setValues] = useState<Record<string, string>>(() =>
-    req.status === "rejected"
+    req.status === "rejected" && !replied
       ? { ...(previous?.payload?.fields ?? {}) }
       : { ...prefillFor(req, facts), ...fromEarlierAnswers(fields, answers) },
   );
   const [stuck, setStuck] = useState(false);
   const [notes, setNotes] = useState(() =>
-    req.status === "rejected" ? (previous?.payload?.value ?? "") : "",
+    req.status === "rejected" && !replied ? (previous?.payload?.value ?? "") : "",
   );
   const [confirmed, setConfirmed] = useState(false);
   const [touched, setTouched] = useState(false);
@@ -681,11 +690,24 @@ function StepForm({
 
       <div className="space-y-5 px-6 py-5">
         {req.status === "rejected" && req.rejection_reason && (
-          <div className="flex items-start gap-2.5 rounded-lg border border-danger/20 bg-danger-soft p-3.5 text-sm text-danger">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          <div
+            className={cn(
+              "flex items-start gap-2.5 rounded-lg border p-3.5 text-sm",
+              replied
+                ? "border-primary/20 bg-brand-soft"
+                : "border-danger/20 bg-danger-soft text-danger",
+            )}
+          >
+            {replied ? (
+              <MessageSquareReply className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+            ) : (
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            )}
             <div>
-              <div className="font-medium">This needs another look</div>
-              <div className="mt-0.5 opacity-90">{req.rejection_reason}</div>
+              <div className="font-medium">
+                {replied ? "Reply from DABR" : "This needs another look"}
+              </div>
+              <div className="mt-0.5 whitespace-pre-wrap opacity-90">{req.rejection_reason}</div>
             </div>
           </div>
         )}
