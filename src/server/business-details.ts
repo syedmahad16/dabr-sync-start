@@ -1,9 +1,13 @@
 import { getServiceSupabase } from "@/server/db";
+import { z } from "zod";
 import {
   DETAIL_SCHEMAS,
   type DetailInput,
   type DetailKind,
   type DetailValue,
+  type Hours,
+  type LocationDetails,
+  type ServiceDetails,
 } from "@/lib/business-details";
 
 export interface Actor {
@@ -73,4 +77,215 @@ export async function revertChange(input: {
   });
   if (error) throw error;
   return data as ChangeResult;
+}
+
+export interface LocationRecord extends LocationDetails {
+  id: string;
+  hours: Hours | null;
+  serviceIds: string[];
+}
+export interface ServiceRecord extends ServiceDetails {
+  id: string;
+}
+
+/** The live business details, in the exact shapes applyChange() compares with. */
+export async function getBusinessDetails(clientId: string): Promise<{
+  locations: LocationRecord[];
+  services: ServiceRecord[];
+}> {
+  const supabase = getServiceSupabase();
+  const [locations, services] = await Promise.all([
+    supabase
+      .from("locations")
+      .select(
+        "id, name, address, phone, timezone, active, location_hours(weekly, closures), location_services(service_id)",
+      )
+      .eq("client_id", clientId)
+      .order("created_at"),
+    supabase
+      .from("services")
+      .select("id, name, description, price_note, anything_else, active")
+      .eq("client_id", clientId)
+      .order("name"),
+  ]);
+  if (locations.error) throw locations.error;
+  if (services.error) throw services.error;
+  return {
+    locations: (locations.data ?? []).map(({ location_hours, location_services, ...l }) => ({
+      ...(l as LocationDetails & { id: string }),
+      // The API returns a list here, though a location has at most one.
+      hours: ([location_hours].flat()[0] as Hours | undefined) ?? null,
+      serviceIds: location_services.map((s) => String(s.service_id)).sort(),
+    })),
+    services: (services.data ?? []) as ServiceRecord[],
+  };
+}
+
+export type ActivityItem =
+  | {
+      type: "event";
+      key: string;
+      at: string;
+      actor: string;
+      event: string;
+      project: string;
+      title: string | null;
+      reason: string | null;
+    }
+  | {
+      type: "change";
+      key: string;
+      at: string;
+      actor: string;
+      versionId: number;
+      kind: DetailKind;
+      subject: string;
+      /** JSON text: the shape depends on what was changed. */
+      before: string;
+      after: string;
+      isUndo: boolean;
+    };
+
+const ACTIVITY_LIMIT = 100;
+
+/** Everything on the staff page for one client. */
+export async function getClientRecordFn(input: { data: { clientId: string } }) {
+  const { clientId } = z.object({ clientId: z.string().uuid() }).parse(input.data);
+  const supabase = getServiceSupabase();
+  const [client, projects, versions, details] = await Promise.all([
+    supabase.from("clients").select("id, name, status, timezone").eq("id", clientId).maybeSingle(),
+    supabase
+      .from("projects")
+      .select("id, name, archived_at, created_at, requirements(id, gate, blocks, status, owner)")
+      .eq("client_id", clientId)
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("record_versions")
+      .select("id, entity, entity_id, before, after, actor_name, reverts, created_at")
+      .eq("client_id", clientId)
+      .order("id", { ascending: false })
+      .limit(ACTIVITY_LIMIT),
+    getBusinessDetails(clientId),
+  ]);
+  for (const r of [client, projects, versions]) if (r.error) throw r.error;
+  if (!client.data) return null;
+
+  const projectNames = new Map((projects.data ?? []).map((p) => [String(p.id), String(p.name)]));
+  const events = await supabase
+    .from("events")
+    .select("id, project_id, actor, event_type, payload, created_at")
+    .in("project_id", [...projectNames.keys()])
+    .order("created_at", { ascending: false })
+    .limit(ACTIVITY_LIMIT);
+  if (events.error) throw events.error;
+
+  const names = new Map<string, string>([
+    ...details.locations.map((l) => [l.id, l.name] as const),
+    ...details.services.map((s) => [s.id, s.name] as const),
+  ]);
+  const str = (v: unknown) => (typeof v === "string" && v ? v : null);
+  const activity: ActivityItem[] = [
+    ...(events.data ?? []).map((e): ActivityItem => {
+      const payload = (e.payload ?? {}) as Record<string, unknown>;
+      return {
+        type: "event",
+        key: `e${e.id}`,
+        at: String(e.created_at),
+        actor: String(e.actor),
+        event: String(e.event_type),
+        project: projectNames.get(String(e.project_id)) ?? "",
+        title: str(payload.title),
+        reason: str(payload.reason),
+      };
+    }),
+    ...(versions.data ?? []).map((v): ActivityItem => ({
+      type: "change",
+      key: `v${v.id}`,
+      at: String(v.created_at),
+      actor: String(v.actor_name),
+      versionId: Number(v.id),
+      kind: v.entity as DetailKind,
+      subject: names.get(String(v.entity_id)) ?? "",
+      before: JSON.stringify(v.before ?? null),
+      after: JSON.stringify(v.after ?? null),
+      isUndo: v.reverts !== null,
+    })),
+  ]
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+    .slice(0, ACTIVITY_LIMIT);
+
+  return {
+    client: {
+      id: String(client.data.id),
+      name: String(client.data.name),
+      timezone: String(client.data.timezone),
+    },
+    projects: (projects.data ?? []).map((p) => ({
+      id: String(p.id),
+      name: String(p.name),
+      archived: Boolean(p.archived_at),
+      requirements: p.requirements.map((r) => ({
+        id: String(r.id),
+        gate: String(r.gate),
+        blocks: r.blocks as string | null,
+        status: String(r.status),
+        owner: String(r.owner),
+      })),
+    })),
+    ...details,
+    activity,
+  };
+}
+
+export type ClientRecord = NonNullable<Awaited<ReturnType<typeof getClientRecordFn>>>;
+
+const saveSchema = z.object({
+  clientId: z.string().uuid(),
+  kind: z.enum(["location", "hours", "service", "location_services", "settings"]),
+  id: z.string().uuid(),
+  value: z.unknown(),
+  /** What the person was looking at; null when it's new. */
+  expected: z.unknown(),
+});
+export type SaveDetailInput = {
+  [K in DetailKind]: {
+    clientId: string;
+    kind: K;
+    id: string;
+    value: DetailInput<K>;
+    expected: DetailValue<K> | null;
+  };
+}[DetailKind];
+
+/** A staff edit. Returns an error to show instead of throwing for bad input. */
+export async function saveDetailFn(input: {
+  data: SaveDetailInput;
+  actor: Actor;
+}): Promise<{ error: string | null }> {
+  const data = saveSchema.parse(input.data) as SaveDetailInput;
+  const parsed = DETAIL_SCHEMAS[data.kind].safeParse(data.value);
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
+  const res = await applyChange({ ...data, expected: data.expected ?? null, actor: input.actor });
+  return {
+    error:
+      res.status === "conflict"
+        ? "Someone else changed this while you were editing. Close this to see the latest, then try again."
+        : null,
+  };
+}
+
+export async function undoChangeFn(input: {
+  data: { versionId: number; force?: boolean };
+  actor: Actor;
+}): Promise<{ status: ChangeResult["status"]; current: string; restores: string }> {
+  const data = z
+    .object({ versionId: z.number().int().positive(), force: z.boolean().default(false) })
+    .parse(input.data);
+  const res = await revertChange({ ...data, actor: input.actor });
+  return {
+    status: res.status,
+    // As text: the shape depends on what was changed.
+    current: res.status === "conflict" ? JSON.stringify(res.current ?? null) : "null",
+    restores: res.status === "conflict" ? JSON.stringify(res.restores ?? null) : "null",
+  };
 }

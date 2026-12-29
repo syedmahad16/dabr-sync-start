@@ -73,7 +73,7 @@ export const hoursSchema = z.object({
       z.object({
         date: z
           .string()
-          .regex(/^\d{4}-\d{2}-\d{2}$/)
+          .regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date for each closure.")
           .refine(isRealDate, "That date doesn't exist."),
         note: z.string().trim().max(200).default(""),
       }),
@@ -185,3 +185,65 @@ export function describeWeek(week: Record<Weekday, Period[]>): string[] {
       : `${WEEKDAY_LABELS[r.from]} to ${WEEKDAY_LABELS[r.to]}: ${r.text}`,
   );
 }
+
+const text = (v: unknown) => (v === null || v === undefined || v === "" ? "—" : String(v));
+const LABELS: Record<string, string> = {
+  name: "Name",
+  address: "Address",
+  phone: "Phone",
+  timezone: "Time zone",
+  description: "Description",
+  price_note: "Price note",
+  anything_else: "Anything else",
+  voice: "AI voice",
+  logo_url: "Logo",
+};
+
+/** A saved value as short lines of plain words, for history and conflicts. */
+export function describeDetail(
+  kind: DetailKind,
+  value: unknown,
+  serviceNames: ReadonlyMap<string, string>,
+): string[] {
+  if (value === null || value === undefined) return ["Nothing set"];
+  if (kind === "location_services") {
+    const ids = value as string[];
+    return ids.length
+      ? ids.map((id) => serviceNames.get(id) ?? "Unknown service")
+      : ["No services"];
+  }
+  if (kind === "hours") {
+    const h = value as Hours;
+    return [
+      ...describeWeek(h.weekly),
+      ...h.closures.map((c) => `Closed ${c.date}${c.note ? ` (${c.note})` : ""}`),
+    ];
+  }
+  const v = value as Record<string, unknown>;
+  const lines = Object.entries(LABELS)
+    .filter(([k]) => k in v)
+    .map(([k, label]) => `${label}: ${text(v[k])}`);
+  if (Array.isArray(v.languages)) lines.push(`Languages: ${v.languages.join(", ") || "—"}`);
+  if (v.active === false) lines.push("Switched off");
+  return lines;
+}
+
+/** Only the lines that differ, so a long record shows just what changed. */
+export function describeChange(
+  kind: DetailKind,
+  before: unknown,
+  after: unknown,
+  serviceNames: ReadonlyMap<string, string>,
+): { before: string[]; after: string[] } {
+  const a = describeDetail(kind, before, serviceNames);
+  const b = describeDetail(kind, after, serviceNames);
+  return { before: a.filter((l) => !b.includes(l)), after: b.filter((l) => !a.includes(l)) };
+}
+
+export const DETAIL_LABELS: Record<DetailKind, string> = {
+  location: "location details",
+  hours: "opening hours",
+  service: "service",
+  location_services: "services offered",
+  settings: "settings",
+};

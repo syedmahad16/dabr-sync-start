@@ -21,6 +21,7 @@ import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as UsageRouteImport } from './routes/usage'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as BriefProjectIdRouteImport } from './routes/brief.$projectId'
+import { Route as ClientsClientIdRouteImport } from './routes/clients_.$clientId'
 import { Route as PortalProjectIdRouteImport } from './routes/portal.$projectId'
 import { Route as ProjectsProjectIdRouteImport } from './routes/projects.$projectId'
 import { Route as QuestionsProjectIdRouteImport } from './routes/questions.$projectId'
@@ -85,6 +86,11 @@ const BriefProjectIdRoute = BriefProjectIdRouteImport.update({
   path: '/brief/$projectId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ClientsClientIdRoute = ClientsClientIdRouteImport.update({
+  id: '/clients_/$clientId',
+  path: '/clients/$clientId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PortalProjectIdRoute = PortalProjectIdRouteImport.update({
   id: '/portal/$projectId',
   path: '/portal/$projectId',
@@ -114,6 +120,7 @@ export interface FileRoutesByFullPath {
   '/usage': typeof UsageRoute
   '/api/health': typeof ApiHealthRoute
   '/brief/$projectId': typeof BriefProjectIdRoute
+  '/clients/$clientId': typeof ClientsClientIdRoute
   '/portal/$projectId': typeof PortalProjectIdRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
   '/questions/$projectId': typeof QuestionsProjectIdRoute
@@ -131,6 +138,7 @@ export interface FileRoutesByTo {
   '/usage': typeof UsageRoute
   '/api/health': typeof ApiHealthRoute
   '/brief/$projectId': typeof BriefProjectIdRoute
+  '/clients/$clientId': typeof ClientsClientIdRoute
   '/portal/$projectId': typeof PortalProjectIdRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
   '/questions/$projectId': typeof QuestionsProjectIdRoute
@@ -149,6 +157,7 @@ export interface FileRoutesById {
   '/usage': typeof UsageRoute
   '/api/health': typeof ApiHealthRoute
   '/brief/$projectId': typeof BriefProjectIdRoute
+  '/clients_/$clientId': typeof ClientsClientIdRoute
   '/portal/$projectId': typeof PortalProjectIdRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
   '/questions/$projectId': typeof QuestionsProjectIdRoute
@@ -168,6 +177,7 @@ export interface FileRouteTypes {
     | '/usage'
     | '/api/health'
     | '/brief/$projectId'
+    | '/clients/$clientId'
     | '/portal/$projectId'
     | '/projects/$projectId'
     | '/questions/$projectId'
@@ -185,6 +195,7 @@ export interface FileRouteTypes {
     | '/usage'
     | '/api/health'
     | '/brief/$projectId'
+    | '/clients/$clientId'
     | '/portal/$projectId'
     | '/projects/$projectId'
     | '/questions/$projectId'
@@ -202,6 +213,7 @@ export interface FileRouteTypes {
     | '/usage'
     | '/api/health'
     | '/brief/$projectId'
+    | '/clients_/$clientId'
     | '/portal/$projectId'
     | '/projects/$projectId'
     | '/questions/$projectId'
@@ -220,6 +232,7 @@ export interface RootRouteChildren {
   UsageRoute: typeof UsageRoute
   ApiHealthRoute: typeof ApiHealthRoute
   BriefProjectIdRoute: typeof BriefProjectIdRoute
+  ClientsClientIdRoute: typeof ClientsClientIdRoute
   PortalProjectIdRoute: typeof PortalProjectIdRoute
   ProjectsProjectIdRoute: typeof ProjectsProjectIdRoute
   QuestionsProjectIdRoute: typeof QuestionsProjectIdRoute
@@ -311,6 +324,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof BriefProjectIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/clients_/$clientId': {
+      id: '/clients_/$clientId'
+      path: '/clients/$clientId'
+      fullPath: '/clients/$clientId'
+      preLoaderRoute: typeof ClientsClientIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/portal/$projectId': {
       id: '/portal/$projectId'
       path: '/portal/$projectId'
@@ -348,6 +368,7 @@ const rootRouteChildren: RootRouteChildren = {
   UsageRoute: UsageRoute,
   ApiHealthRoute: ApiHealthRoute,
   BriefProjectIdRoute: BriefProjectIdRoute,
+  ClientsClientIdRoute: ClientsClientIdRoute,
   PortalProjectIdRoute: PortalProjectIdRoute,
   ProjectsProjectIdRoute: ProjectsProjectIdRoute,
   QuestionsProjectIdRoute: QuestionsProjectIdRoute,
