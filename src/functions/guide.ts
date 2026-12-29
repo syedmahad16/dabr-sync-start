@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { staffOnly } from "@/functions/guards";
 import type {
   AdminGuideChatInput,
   GuideChange,
@@ -24,6 +25,7 @@ export type {
  * loaded inside the handler only.
  */
 export const scanSwitchesFn = createServerFn({ method: "POST" })
+  .middleware([staffOnly])
   .validator((input: { sources: GuideSources }) => input)
   .handler(async ({ data }): Promise<{ items: SwitchScanItem[] }> => {
     const { scanSwitchesFn: run } = await import("@/server/guide");
@@ -31,6 +33,7 @@ export const scanSwitchesFn = createServerFn({ method: "POST" })
   });
 
 export const adminGuideChatFn = createServerFn({ method: "POST" })
+  .middleware([staffOnly])
   .validator((input: AdminGuideChatInput) => input)
   .handler(async ({ data }) => {
     const { adminGuideChatFn: run } = await import("@/server/guide");

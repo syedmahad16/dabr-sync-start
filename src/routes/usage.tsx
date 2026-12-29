@@ -8,8 +8,10 @@ import { ErrorBlock, LoadingBlock, Panel, timeAgo } from "@/components/app/bits"
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { checkGroqLimitsFn, getAiUsageFn } from "@/functions/usage";
+import { staffPage } from "@/lib/page-access";
 
 export const Route = createFileRoute("/usage")({
+  beforeLoad: staffPage,
   component: AiUsagePage,
 });
 

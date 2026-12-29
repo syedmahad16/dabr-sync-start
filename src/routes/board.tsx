@@ -17,8 +17,10 @@ import {
   type RequirementRow,
   type VerificationRow,
 } from "@/lib/types";
+import { staffPage } from "@/lib/page-access";
 
 export const Route = createFileRoute("/board")({
+  beforeLoad: staffPage,
   component: ReviewQueuePage,
 });
 

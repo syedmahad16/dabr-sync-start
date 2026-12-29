@@ -128,7 +128,7 @@ The Supabase project is **already provisioned and seeded** in the cloud:
 - Seed fix: `ghl.import_consent` now depends on `import_source exists`.
 
 ### Still open
-- Login (magic link + RLS) — deferred by Mahad. Admin pages and server functions are still unauthenticated.
+- ~~Login~~ Done in Milestone 1: staff and client logins, invites, and an access check on every server function (`src/functions/guards.ts`, `src/server/auth.ts`). See `supabase/README.md` for adding staff.
 - File uploads to Supabase Storage (brand assets currently use a shared-folder link).
 - Reminder emails (Phase 5).
 - `npm ci` needs `--legacy-peer-deps` (`@vitejs/plugin-react` 4 doesn't list Vite 8), and `npm run lint` fails because `eslint-plugin-prettier`, `globals`, `eslint-plugin-react-hooks` and `eslint-plugin-react-refresh` aren't in package.json.

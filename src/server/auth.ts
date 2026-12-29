@@ -6,7 +6,12 @@ import {
   setResponseHeader,
 } from "@tanstack/react-start/server";
 import { z } from "zod";
-import { getEnv, normalizeSupabaseUrl } from "@/server/db";
+import {
+  getEnv,
+  getServiceSupabase,
+  NOT_AVAILABLE_MESSAGE,
+  normalizeSupabaseUrl,
+} from "@/server/db";
 
 /**
  * Sign-in runs on the server only. The session lives in httpOnly cookies, so
@@ -59,6 +64,82 @@ export async function requireUser(): Promise<SignedInUser> {
   const user = await getSignedInUser();
   if (!user) throw new NotSignedInError();
   return user;
+}
+
+export interface Me {
+  email: string;
+  name: string;
+  /** none: signed in, but not staff and not (or no longer) a client's member. */
+  role: "staff" | "client" | "none";
+  projects: Array<{ id: string; name: string }>;
+}
+
+async function staffName(userId: string): Promise<string | null> {
+  const { data, error } = await getServiceSupabase()
+    .from("staff")
+    .select("name")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (error) throw error;
+  return data ? String(data.name) : null;
+}
+
+/** Looked up on every call, so removing someone takes effect on their next action. */
+async function memberClientIds(userId: string): Promise<string[]> {
+  const { data, error } = await getServiceSupabase()
+    .from("client_members")
+    .select("client_id")
+    .eq("user_id", userId)
+    .eq("status", "active");
+  if (error) throw error;
+  return (data ?? []).map((r) => String(r.client_id));
+}
+
+export async function getMe(): Promise<Me | null> {
+  const user = await getSignedInUser();
+  if (!user) return null;
+  const staff = await staffName(user.id);
+  if (staff) return { email: user.email, name: staff, role: "staff", projects: [] };
+  const clientIds = await memberClientIds(user.id);
+  if (clientIds.length === 0) return { email: user.email, name: "", role: "none", projects: [] };
+  const { data, error } = await getServiceSupabase()
+    .from("projects")
+    .select("id, name")
+    .in("client_id", clientIds)
+    .is("archived_at", null)
+    .order("created_at", { ascending: false });
+  if (error) throw error;
+  return {
+    email: user.email,
+    name: "",
+    role: "client",
+    projects: (data ?? []).map((p) => ({ id: String(p.id), name: String(p.name) })),
+  };
+}
+
+export async function requireStaff(): Promise<{ id: string; name: string }> {
+  const user = await requireUser();
+  const name = await staffName(user.id);
+  // Same words as for anything that doesn't exist: no hint of what is there.
+  if (!name) throw new Error(NOT_AVAILABLE_MESSAGE);
+  return { id: user.id, name };
+}
+
+/** Staff, or an active member of the client this project belongs to. */
+export async function requireProjectAccess(projectId: unknown): Promise<void> {
+  const user = await requireUser();
+  const id = z.string().uuid(NOT_AVAILABLE_MESSAGE).safeParse(projectId);
+  if (!id.success) throw new Error(NOT_AVAILABLE_MESSAGE);
+  if (await staffName(user.id)) return;
+  const { data, error } = await getServiceSupabase()
+    .from("projects")
+    .select("client_id")
+    .eq("id", id.data)
+    .maybeSingle();
+  if (error) throw error;
+  const allowed = await memberClientIds(user.id);
+  if (!data?.client_id || !allowed.includes(String(data.client_id)))
+    throw new Error(NOT_AVAILABLE_MESSAGE);
 }
 
 const signInSchema = z.object({

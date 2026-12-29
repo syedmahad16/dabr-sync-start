@@ -1,20 +1,24 @@
-import { createFileRoute, useRouter } from "@tanstack/react-router";
+import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { useState, type FormEvent } from "react";
 import { Loader2 } from "lucide-react";
 import { AuthCard, FormError } from "@/components/app/auth-card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { getMeFn, signInFn, signOutFn } from "@/functions/auth";
+import { getMeFn, signInFn } from "@/functions/auth";
+import { safeNext } from "@/lib/page-access";
 
 export const Route = createFileRoute("/login")({
-  loader: () => getMeFn(),
+  validateSearch: (s: Record<string, unknown>): { next?: string } =>
+    typeof s.next === "string" ? { next: s.next } : {},
+  beforeLoad: async ({ search }) => {
+    if (await getMeFn()) throw redirect({ href: safeNext(search.next) });
+  },
   component: LoginPage,
 });
 
 function LoginPage() {
-  const me = Route.useLoaderData();
-  const router = useRouter();
+  const { next } = Route.useSearch();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -26,30 +30,14 @@ function LoginPage() {
     setError(null);
     try {
       const res = await signInFn({ data: { email, password } });
-      if (res.error) setError(res.error);
-      else await router.invalidate();
+      // A full load, so nothing from an earlier session stays in memory.
+      if (!res.error) return window.location.assign(safeNext(next));
+      setError(res.error);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Sign-in failed. Please try again.");
     } finally {
       setBusy(false);
     }
-  }
-
-  if (me) {
-    return (
-      <AuthCard title="You're signed in" description={me.email}>
-        <Button
-          variant="outline"
-          className="w-full"
-          onClick={async () => {
-            await signOutFn();
-            await router.invalidate();
-          }}
-        >
-          Sign out
-        </Button>
-      </AuthCard>
-    );
   }
 
   return (
@@ -81,6 +69,12 @@ function LoginPage() {
         <Button type="submit" className="w-full" disabled={busy}>
           {busy && <Loader2 className="animate-spin" />} Sign in
         </Button>
+        <Link
+          to="/forgot-password"
+          className="block text-center text-sm text-primary hover:underline"
+        >
+          Forgot your password?
+        </Link>
       </form>
     </AuthCard>
   );

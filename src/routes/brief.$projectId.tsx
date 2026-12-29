@@ -23,8 +23,10 @@ import {
   type ProjectRow,
   type RequirementRow,
 } from "@/lib/types";
+import { staffPage } from "@/lib/page-access";
 
 export const Route = createFileRoute("/brief/$projectId")({
+  beforeLoad: staffPage,
   component: BuildBriefPage,
 });
 

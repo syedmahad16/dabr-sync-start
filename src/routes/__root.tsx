@@ -1,5 +1,6 @@
 import {
   HeadContent,
+  Link,
   Outlet,
   Scripts,
   createRootRoute,
@@ -31,7 +32,23 @@ export const Route = createRootRoute({
   }),
   component: RootComponent,
   errorComponent: RootErrorComponent,
+  notFoundComponent: NotAvailable,
 });
+
+/** Same words for a wrong address and one you can't open, so it gives nothing away. */
+function NotAvailable() {
+  return (
+    <main className="flex min-h-screen flex-col items-center justify-center gap-3 p-6 text-center">
+      <h1 className="text-2xl font-semibold">Not available</h1>
+      <p className="max-w-md text-sm text-muted-foreground">
+        This page doesn&apos;t exist, or you don&apos;t have access to it.
+      </p>
+      <Link to="/" className="text-sm font-medium text-primary hover:underline">
+        Go to the start page
+      </Link>
+    </main>
+  );
+}
 
 function RootErrorComponent({ error, reset }: ErrorComponentProps) {
   const message = error instanceof Error ? error.message : "An unexpected error occurred.";
@@ -69,6 +86,9 @@ function RootComponent() {
         defaultOptions: {
           queries: {
             staleTime: 30_000,
+            // Asking again won't help when access was refused.
+            retry: (count, error) =>
+              count < 2 && !/please sign in|isn't available/i.test(error.message),
           },
         },
       }),
