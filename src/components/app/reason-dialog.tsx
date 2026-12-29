@@ -11,6 +11,39 @@ import {
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 
+const TEXT = {
+  brief: {
+    title: "Share for approval",
+    description:
+      "The client sees this above the Approve button. Paste a link to the draft (script, copy, design) and anything they should check.",
+    placeholder:
+      "e.g. Here's the AI call script: https://docs.google.com/... Check the prices and the transfer rules.",
+    confirm: "Share with client",
+  },
+  reject: {
+    title: "Send back to client",
+    description:
+      "The client sees this message in their portal, so say what's wrong and how to fix it.",
+    placeholder:
+      "e.g. We couldn't log in with the access you granted. Please add us as an Admin, not a Viewer.",
+    confirm: "Send back",
+  },
+  reply: {
+    title: "Reply and return to client",
+    description:
+      "The client sees your reply on this step, and it goes back on their to-do list so they can finish it.",
+    placeholder:
+      "e.g. No problem, we'll ask your old web company for you. Just send us their email address here.",
+    confirm: "Reply and return",
+  },
+  waive: {
+    title: "Waive requirement",
+    description: "Waivers are logged with your name. Say why this isn't needed.",
+    placeholder: "e.g. Client has no existing website, so there is nothing to migrate.",
+    confirm: "Waive",
+  },
+} as const;
+
 /** Asks for a reason before sending something back or waiving it. Replaces window.prompt. */
 export function ReasonDialog({
   open,
@@ -22,8 +55,11 @@ export function ReasonDialog({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** brief: what the client is asked to approve (a link, the rules...). */
-  mode: "reject" | "waive" | "brief";
+  /**
+   * brief: what the client is asked to approve (a link, the rules...).
+   * reply: answers a client who said they can't do the step yet.
+   */
+  mode: "reject" | "waive" | "brief" | "reply";
   requirementTitle: string;
   onConfirm: (reason: string) => Promise<void>;
   initialValue?: string;
@@ -35,8 +71,7 @@ export function ReasonDialog({
     if (open) setReason(initialValue);
   }, [open, initialValue]);
 
-  const isReject = mode === "reject";
-  const isBrief = mode === "brief";
+  const text = TEXT[mode];
 
   async function submit() {
     if (!reason.trim()) return;
@@ -55,21 +90,11 @@ export function ReasonDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>
-            {isBrief
-              ? "Share for approval"
-              : isReject
-                ? "Send back to client"
-                : "Waive requirement"}
-          </DialogTitle>
+          <DialogTitle>{text.title}</DialogTitle>
           <DialogDescription>
             <span className="font-medium text-foreground">{requirementTitle}</span>
             <br />
-            {isBrief
-              ? "The client sees this above the Approve button. Paste a link to the draft (script, copy, design) and anything they should check."
-              : isReject
-                ? "The client sees this message in their portal, so say what's wrong and how to fix it."
-                : "Waivers are logged with your name. Say why this isn't needed."}
+            {text.description}
           </DialogDescription>
         </DialogHeader>
         <Textarea
@@ -80,13 +105,8 @@ export function ReasonDialog({
           onKeyDown={(e) => {
             if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) submit();
           }}
-          placeholder={
-            isBrief
-              ? "e.g. Here's the AI call script: https://docs.google.com/... Check the prices and the transfer rules."
-              : isReject
-                ? "e.g. We couldn't log in with the access you granted. Please add us as an Admin, not a Viewer."
-                : "e.g. Client has no existing website, so there is nothing to migrate."
-          }
+          aria-label={text.title}
+          placeholder={text.placeholder}
         />
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
@@ -95,10 +115,10 @@ export function ReasonDialog({
           <Button
             onClick={submit}
             disabled={busy || !reason.trim()}
-            className={isReject ? "bg-danger text-white hover:bg-danger/90" : undefined}
+            className={mode === "reject" ? "bg-danger text-white hover:bg-danger/90" : undefined}
           >
             {busy && <Loader2 className="animate-spin" />}
-            {isBrief ? "Share with client" : isReject ? "Send back" : "Waive"}
+            {text.confirm}
           </Button>
         </DialogFooter>
       </DialogContent>

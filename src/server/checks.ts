@@ -7,6 +7,7 @@ import {
   recomputeProjectGates,
 } from "@/server/db";
 import { AUTOMATED_CHECKS } from "@/server/auto-checks";
+import { isStuck } from "@/lib/types";
 import { factsFromAnswer } from "@/lib/requirement-content";
 import { planRequirements, type RequirementTemplate } from "@/lib/rulebook-engine";
 
@@ -129,6 +130,21 @@ export async function verifyRequirementFn(input: { data: VerifyRequirementInput 
   if (reqErr) throw reqErr;
   if (!req || req.project_id !== data.projectId) throw new Error("Requirement not found.");
 
+  // Replying to "I can't do this yet" returns the step too, but nothing was
+  // checked, so it must not be recorded as a failed check.
+  let isReply = false;
+  if (data.action === "reject") {
+    const { data: latest, error: evErr } = await supabase
+      .from("evidence")
+      .select("payload")
+      .eq("requirement_id", data.requirementId)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (evErr) throw evErr;
+    isReply = isStuck(latest);
+  }
+
   const updatePayload =
     data.action === "verify"
       ? { status: "verified", rejection_reason: null, waiver_reason: null, waived_by: null }
@@ -145,7 +161,7 @@ export async function verifyRequirementFn(input: { data: VerifyRequirementInput 
   if (error) throw error;
 
   // Record Mahad's manual checks (e.g. "access actually works") against the template.
-  if ((data.action === "verify" || data.action === "reject") && req.template_key) {
+  if ((data.action === "verify" || (data.action === "reject" && !isReply)) && req.template_key) {
     const { data: tpl } = await supabase
       .from("requirement_templates")
       .select("checks")
@@ -173,7 +189,8 @@ export async function verifyRequirementFn(input: { data: VerifyRequirementInput 
       : { facts: [], added: [] };
 
   const progress = await recomputeProjectGates(supabase, data.projectId);
-  await logEvent(supabase, data.projectId, "Mahad", `requirement_${data.action}`, {
+  const eventType = isReply ? "requirement_reply" : `requirement_${data.action}`;
+  await logEvent(supabase, data.projectId, "Mahad", eventType, {
     requirement_id: data.requirementId,
     title: req.title,
     reason: data.reason ?? null,

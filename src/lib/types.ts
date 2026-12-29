@@ -37,7 +37,7 @@ export interface RequirementRow {
 export interface EvidenceRow {
   requirement_id: string;
   kind: string;
-  payload: { value?: string; fields?: Record<string, string> } | null;
+  payload: { value?: string; fields?: Record<string, string>; stuck?: boolean } | null;
   created_at: string;
 }
 
@@ -49,6 +49,10 @@ export interface VerificationRow {
   verified_by: string;
   created_at: string;
 }
+
+/** The client's latest message on this step was "I can't do this yet". */
+export const isStuck = (evidence: Pick<EvidenceRow, "payload"> | null | undefined): boolean =>
+  Boolean(evidence?.payload?.stuck);
 
 /** Latest row per requirement (rows must be sorted newest first). */
 export function latestBy<T extends { requirement_id: string }>(rows: T[]): Map<string, T> {
