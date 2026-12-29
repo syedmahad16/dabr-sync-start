@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   AlertCircle,
@@ -17,6 +17,7 @@ import {
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
+import { useDraft, type DraftStatus } from "@/components/app/use-draft";
 import { ClientShell } from "@/components/app/client-shell";
 import { askClientHelp, ClientHelp } from "@/components/app/client-help";
 import type { PortalStep } from "@/lib/portal-view";
@@ -38,7 +39,7 @@ import {
   validateField,
   type RequirementField,
 } from "@/lib/requirement-content";
-import { isStuck, latestBy, type EvidenceRow } from "@/lib/types";
+import { isStuck, latestBy, type EvidenceRow, type StepDraft } from "@/lib/types";
 
 export const Route = createFileRoute("/portal/$projectId")({
   beforeLoad: signedInPage,
@@ -138,6 +139,8 @@ function ClientPortalPage() {
   });
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showDone, setShowDone] = useState(false);
+  // Saved while on this page; newer than what the page loaded with.
+  const draftsHere = useRef(new Map<string, StepDraft | null>());
   const [showAllComing, setShowAllComing] = useState(false);
 
   const view = useMemo(() => {
@@ -330,6 +333,13 @@ function ClientPortalPage() {
               facts={view.facts}
               answers={view.answers}
               known={view.known}
+              draft={
+                draftsHere.current.has(current.id)
+                  ? (draftsHere.current.get(current.id) ?? undefined)
+                  : query.data?.drafts.find((d) => d.requirement_id === current.id)
+              }
+              onDraft={(d) => draftsHere.current.set(current.id, d)}
+              startedByOther={query.data?.startedByOthers.includes(current.id) ?? false}
               onDone={async () => {
                 // Move on to the step after this one, not back to the top of the list
                 // (a step that was sent back would otherwise grab focus every time).
@@ -529,6 +539,25 @@ function StepGroup({
   );
 }
 
+const DRAFT_NOTES: Partial<Record<DraftStatus, string>> = {
+  saving: "Saving…",
+  saved: "Saved. You can come back to this later.",
+  retrying: "Not saved, retrying…",
+  secret: "Not saved: this looks like a password, code or card number. Please remove it.",
+};
+
+function DraftNote({ status }: { status: DraftStatus }) {
+  const bad = status === "retrying" || status === "secret";
+  return (
+    <span
+      role="status"
+      className={cn("block text-xs", bad ? "font-medium text-danger" : "text-muted-foreground")}
+    >
+      {DRAFT_NOTES[status] ?? ""}
+    </span>
+  );
+}
+
 function StepForm({
   req,
   projectId,
@@ -537,6 +566,9 @@ function StepForm({
   facts,
   answers,
   known,
+  draft,
+  onDraft,
+  startedByOther,
   onDone,
 }: {
   req: PortalStep;
@@ -546,6 +578,10 @@ function StepForm({
   facts: Map<string, string>;
   answers: Map<string, string>;
   known: TypedDetails;
+  /** What this person typed earlier and hasn't sent. */
+  draft: StepDraft | undefined;
+  onDraft: (d: StepDraft | null) => void;
+  startedByOther: boolean;
   onDone: () => Promise<void>;
 }) {
   const content = clientContent(
@@ -568,21 +604,34 @@ function StepForm({
   const replied = req.status === "rejected" && isStuck(previous);
   // When a step was sent back, start from what they sent last time.
   const [values, setValues] = useState<Record<string, string>>(() =>
-    req.status === "rejected" && !replied
-      ? { ...(previous?.payload?.fields ?? {}) }
-      : {
-          ...prefillFor(req, facts),
-          ...fromEarlierAnswers(fields, answers),
-          ...prefillShared(req.template_key, known),
-        },
+    draft
+      ? { ...draft.fields }
+      : req.status === "rejected" && !replied
+        ? { ...(previous?.payload?.fields ?? {}) }
+        : {
+            ...prefillFor(req, facts),
+            ...fromEarlierAnswers(fields, answers),
+            ...prefillShared(req.template_key, known),
+          },
   );
-  const [stuck, setStuck] = useState(false);
+  const [stuck, setStuck] = useState(draft?.stuck ?? false);
   const [notes, setNotes] = useState(() =>
-    req.status === "rejected" && !replied ? (previous?.payload?.value ?? "") : "",
+    draft
+      ? draft.value
+      : req.status === "rejected" && !replied
+        ? (previous?.payload?.value ?? "")
+        : "",
   );
   const [confirmed, setConfirmed] = useState(false);
   const [touched, setTouched] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const saving = useDraft({
+    projectId,
+    requirementId: req.id,
+    content: { fields: values, value: notes, stuck },
+    start: draft,
+    onSaved: onDraft,
+  });
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -604,6 +653,7 @@ function StepForm({
     setTouched(true);
     if (!canSubmit) return;
     setSubmitting(true);
+    saving.stop();
     try {
       const kind = isAccess
         ? "access_grant"
@@ -622,8 +672,10 @@ function StepForm({
             ? Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v.trim()]))
             : {},
           stuck,
+          lastAnswerAt: previous?.created_at ?? null,
         },
       });
+      onDraft(null);
       if (res.status === "rejected") {
         const msg = res.checks.find((c) => c.result === "fail")?.message;
         toast.error("Something needs fixing", { description: msg });
@@ -641,6 +693,7 @@ function StepForm({
       }
       await onDone();
     } catch (err) {
+      saving.resume();
       toast.error(err instanceof Error ? err.message : "Couldn't send. Please try again.");
     } finally {
       setSubmitting(false);
@@ -680,6 +733,39 @@ function StepForm({
       </div>
 
       <div className="space-y-5 px-6 py-5">
+        {saving.status === "conflict" && saving.theirs && (
+          <div
+            role="alert"
+            className="space-y-2 rounded-lg border border-warning/30 bg-warning-soft p-3.5 text-sm"
+          >
+            <p>You changed this step on another device. Which version do you want to keep?</p>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  const other = saving.theirs;
+                  if (!other) return;
+                  saving.resolve("theirs");
+                  setValues({ ...other.fields });
+                  setNotes(other.value);
+                  setStuck(other.stuck);
+                }}
+              >
+                The other device&apos;s
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => saving.resolve("mine")}>
+                What&apos;s on this page
+              </Button>
+            </div>
+          </div>
+        )}
+        {startedByOther && (
+          <p className="rounded-lg border border-warning/30 bg-warning-soft p-3.5 text-sm">
+            Someone else at your business has started this step too. Check with them first, so you
+            don&apos;t both fill it in.
+          </p>
+        )}
         {req.status === "rejected" && req.rejection_reason && (
           <div
             className={cn(
@@ -827,14 +913,17 @@ function StepForm({
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-t bg-muted/30 px-6 py-4">
-        <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-          {isAccess ? (
-            <KeyRound className="h-3.5 w-3.5" />
-          ) : (
-            <ShieldCheck className="h-3.5 w-3.5" />
-          )}
-          {isAccess ? "We'll test the login ourselves" : "Checked by the DABR team"}
-        </span>
+        <div className="space-y-1">
+          <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+            {isAccess ? (
+              <KeyRound className="h-3.5 w-3.5" />
+            ) : (
+              <ShieldCheck className="h-3.5 w-3.5" />
+            )}
+            {isAccess ? "We'll test the login ourselves" : "Checked by the DABR team"}
+          </span>
+          <DraftNote status={saving.status} />
+        </div>
         <div className="flex flex-wrap items-center gap-2">
           {!isApproval && (
             <Button

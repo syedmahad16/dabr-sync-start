@@ -52,6 +52,15 @@ export interface VerificationRow {
   created_at: string;
 }
 
+/** An answer still being typed. Only ever shown to the person typing it. */
+export interface StepDraft {
+  requirement_id: string;
+  fields: Record<string, string>;
+  value: string;
+  stuck: boolean;
+  version: number;
+}
+
 /** The client's latest message on this step was "I can't do this yet". */
 export const isStuck = (evidence: Pick<EvidenceRow, "payload"> | null | undefined): boolean =>
   Boolean(evidence?.payload?.stuck);

@@ -19,7 +19,8 @@ import {
 import { detailsForPortal } from "@/server/business-details";
 import { runAutoChecks } from "@/server/auto-checks";
 import { buildPortalView } from "@/lib/portal-view";
-import type { EvidenceRow, ProjectRow, RequirementRow } from "@/lib/types";
+import type { EvidenceRow, ProjectRow, RequirementRow, StepDraft } from "@/lib/types";
+import { clearDraft, draftsForPortal } from "@/server/drafts";
 import { REQUIREMENT_CONTENT, type RequirementField } from "@/lib/requirement-content";
 import {
   coveredFromRequirements,
@@ -415,7 +416,7 @@ const PREFILL_FACT_KEYS = [
   "booking.platform",
 ];
 
-export async function getProjectPortalDataFn(input: { data: string }) {
+export async function getProjectPortalDataFn(input: { data: string; userId: string }) {
   const projectId = projectIdSchema.parse(input.data);
   const supabase = getServiceSupabase();
 
@@ -442,14 +443,20 @@ export async function getProjectPortalDataFn(input: { data: string }) {
   for (const r of [project, requirements, evidence, facts]) if (r.error) throw r.error;
   // An archived project gives nothing away, so there's nothing to look up.
   const open = project.data && !project.data.archived_at;
-  const details = await detailsForPortal(open ? (project.data.client_id as string | null) : null);
-  return buildPortalView(
+  const [details, drafts] = await Promise.all([
+    detailsForPortal(open ? (project.data.client_id as string | null) : null),
+    open
+      ? draftsForPortal(projectId, input.userId)
+      : { mine: [] as StepDraft[], startedByOthers: [] as string[] },
+  ]);
+  const view = buildPortalView(
     project.data as ProjectRow | null,
     (requirements.data ?? []) as RequirementRow[],
     (evidence.data ?? []) as EvidenceRow[],
     (facts.data ?? []) as Array<{ fact_key: string; value: unknown }>,
     details,
   );
+  return { ...view, drafts: drafts.mine, startedByOthers: drafts.startedByOthers };
 }
 
 export async function getProjectDetailFn(input: { data: string }) {
@@ -501,6 +508,8 @@ const submitSchema = z
     fields: z.record(z.string().max(80), z.string().max(20_000)).default({}),
     /** "I can't do this yet": the client explains in value what's in the way. */
     stuck: z.boolean().default(false),
+    /** When the answer on this person's page was sent; null if there was none. */
+    lastAnswerAt: z.string().max(40).nullable().optional(),
   })
   .refine((d) => !d.stuck || d.value.trim().length > 0, {
     message: "Tell us what's in the way so we can help.",
@@ -508,7 +517,7 @@ const submitSchema = z
 
 export type SubmitRequirementInput = z.input<typeof submitSchema>;
 
-export async function submitRequirementFn(input: { data: SubmitRequirementInput }) {
+export async function submitRequirementFn(input: { data: SubmitRequirementInput; userId: string }) {
   const data = submitSchema.parse(input.data);
   const supabase = getServiceSupabase();
 
@@ -526,6 +535,22 @@ export async function submitRequirementFn(input: { data: SubmitRequirementInput 
     throw new Error("This step is already complete.");
   }
 
+  // Two people on the same step: the second is told, not saved over the first.
+  if (data.lastAnswerAt !== undefined) {
+    const { data: last, error } = await supabase
+      .from("evidence")
+      .select("created_at")
+      .eq("requirement_id", data.requirementId)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error) throw error;
+    if (last && Date.parse(last.created_at) > Date.parse(data.lastAnswerAt ?? "1970-01-01"))
+      throw new Error(
+        "Someone else sent an answer for this step while you were typing. Reload the page to see it. Your text is saved.",
+      );
+  }
+
   const { error: evErr } = await supabase.from("evidence").insert({
     requirement_id: data.requirementId,
     project_id: data.projectId,
@@ -533,6 +558,7 @@ export async function submitRequirementFn(input: { data: SubmitRequirementInput 
     payload: { value: data.value, fields: data.stuck ? {} : data.fields, stuck: data.stuck },
   });
   if (evErr) throw evErr;
+  await clearDraft(data.requirementId, input.userId);
 
   // Stuck: no checks, straight to Mahad with the client's explanation.
   if (data.stuck) {

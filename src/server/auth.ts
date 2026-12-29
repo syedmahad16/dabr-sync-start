@@ -126,11 +126,11 @@ export async function requireStaff(): Promise<{ id: string; name: string }> {
 }
 
 /** Staff, or an active member of the client this project belongs to. */
-export async function requireProjectAccess(projectId: unknown): Promise<void> {
+export async function requireProjectAccess(projectId: unknown): Promise<SignedInUser> {
   const user = await requireUser();
   const id = z.string().uuid(NOT_AVAILABLE_MESSAGE).safeParse(projectId);
   if (!id.success) throw new Error(NOT_AVAILABLE_MESSAGE);
-  if (await staffName(user.id)) return;
+  if (await staffName(user.id)) return user;
   const { data, error } = await getServiceSupabase()
     .from("projects")
     .select("client_id")
@@ -140,6 +140,7 @@ export async function requireProjectAccess(projectId: unknown): Promise<void> {
   const allowed = await memberClientIds(user.id);
   if (!data?.client_id || !allowed.includes(String(data.client_id)))
     throw new Error(NOT_AVAILABLE_MESSAGE);
+  return user;
 }
 
 const signInSchema = z.object({
