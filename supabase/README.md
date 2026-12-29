@@ -24,7 +24,9 @@ Wait for each to succeed before running the next.
 13. `migrations/012_business_steps.sql`
 14. `migrations/013_guides_and_payment_link.sql`
 15. `migrations/014_tickets.sql`
-16. `seed.sql`
+16. `migrations/015_email_alerts.sql`
+17. `migrations/016_performance.sql`
+18. `seed.sql`
 
 `schema.sql` alone is not enough. It is the original starting point and the
 migrations bring it up to date (for example, 005 allows the `ai_chat` module).
@@ -44,7 +46,7 @@ select
 
 Run only the migrations it hasn't had yet, in number order. Test database first,
 live database only after the task's checks pass. Run a migration **before**
-publishing the app version that needs it. Migrations 001 to 014 are safe
+publishing the app version that needs it. Migrations 001 to 016 are safe
 to run more than once.
 
 `seed.sql` is also safe to run again and never creates duplicates, but it resets
@@ -98,3 +100,13 @@ It must say one row was inserted. To remove someone, delete their row from
 
 Also turn **off** "Allow new users to sign up" under **Authentication > Sign In /
 Providers**: clients join by invite only.
+
+### Email, reminders and performance numbers
+
+Migration 015 starts a job (`dabr-jobs`) that calls the app every 5 minutes. It
+does nothing until the portal's address is saved on the app's Email page. There
+is nothing to set up by hand here. To stop it: `select cron.unschedule('dabr-jobs');`
+
+The email key and the GoHighLevel tokens are in Supabase Vault. Staff enter them
+in the app. A copy of this database copies the job too, so on a test copy leave
+email at "Nobody" or "Only these addresses".

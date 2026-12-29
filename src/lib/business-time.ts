@@ -19,7 +19,7 @@ export const workdayMs = (s: WorkSettings) => (mins(s.dayEnd) - mins(s.dayStart)
 
 const formats = new Map<string, Intl.DateTimeFormat>();
 /** The wall clock in a time zone, written as if it were UTC. */
-function wallClock(at: number, timezone: string): number {
+export function wallClock(at: number, timezone: string): number {
   let f = formats.get(timezone);
   if (!f) {
     f = new Intl.DateTimeFormat("en-US", {
@@ -39,7 +39,7 @@ function wallClock(at: number, timezone: string): number {
 }
 
 /** The real moment a wall clock shows a time. Tried twice, for clock changes. */
-function realTime(wall: number, timezone: string): number {
+export function realTime(wall: number, timezone: string): number {
   const guess = wall - (wallClock(wall, timezone) - wall);
   return guess - (wallClock(guess, timezone) - wall);
 }

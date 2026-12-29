@@ -73,7 +73,7 @@ export interface Me {
   role: "staff" | "client" | "none";
   projects: Array<{ id: string; name: string }>;
   /** The businesses a client member belongs to. Empty for staff. */
-  clients: Array<{ id: string; name: string }>;
+  clients: Array<{ id: string; name: string; performance: boolean }>;
 }
 
 async function staffName(userId: string): Promise<string | null> {
@@ -113,7 +113,11 @@ export async function getMe(): Promise<Me | null> {
       .in("client_id", clientIds)
       .is("archived_at", null)
       .order("created_at", { ascending: false }),
-    supabase.from("clients").select("id, name").in("id", clientIds).order("name"),
+    supabase
+      .from("clients")
+      .select("id, name, performance_visible")
+      .in("id", clientIds)
+      .order("name"),
   ]);
   if (projects.error) throw projects.error;
   if (clients.error) throw clients.error;
@@ -122,7 +126,11 @@ export async function getMe(): Promise<Me | null> {
     name: "",
     role: "client",
     projects: projects.data.map((p) => ({ id: String(p.id), name: String(p.name) })),
-    clients: clients.data.map((c) => ({ id: String(c.id), name: String(c.name) })),
+    clients: clients.data.map((c) => ({
+      id: String(c.id),
+      name: String(c.name),
+      performance: Boolean(c.performance_visible),
+    })),
   };
 }
 

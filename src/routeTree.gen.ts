@@ -20,6 +20,7 @@ import { Route as GuidesRouteImport } from './routes/guides'
 import { Route as HomeRouteImport } from './routes/home'
 import { Route as InviteRouteImport } from './routes/invite'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as PerformanceRouteImport } from './routes/performance'
 import { Route as RequestsRouteImport } from './routes/requests'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as TicketsRouteImport } from './routes/tickets'
@@ -89,6 +90,11 @@ const InviteRoute = InviteRouteImport.update({
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PerformanceRoute = PerformanceRouteImport.update({
+  id: '/performance',
+  path: '/performance',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RequestsRoute = RequestsRouteImport.update({
@@ -179,6 +185,7 @@ export interface FileRoutesByFullPath {
   '/home': typeof HomeRoute
   '/invite': typeof InviteRoute
   '/login': typeof LoginRoute
+  '/performance': typeof PerformanceRoute
   '/requests': typeof RequestsRoute
   '/reset-password': typeof ResetPasswordRoute
   '/tickets': typeof TicketsRoute
@@ -207,6 +214,7 @@ export interface FileRoutesByTo {
   '/home': typeof HomeRoute
   '/invite': typeof InviteRoute
   '/login': typeof LoginRoute
+  '/performance': typeof PerformanceRoute
   '/requests': typeof RequestsRoute
   '/reset-password': typeof ResetPasswordRoute
   '/tickets': typeof TicketsRoute
@@ -236,6 +244,7 @@ export interface FileRoutesById {
   '/home': typeof HomeRoute
   '/invite': typeof InviteRoute
   '/login': typeof LoginRoute
+  '/performance': typeof PerformanceRoute
   '/requests': typeof RequestsRoute
   '/reset-password': typeof ResetPasswordRoute
   '/tickets': typeof TicketsRoute
@@ -266,6 +275,7 @@ export interface FileRouteTypes {
     | '/home'
     | '/invite'
     | '/login'
+    | '/performance'
     | '/requests'
     | '/reset-password'
     | '/tickets'
@@ -294,6 +304,7 @@ export interface FileRouteTypes {
     | '/home'
     | '/invite'
     | '/login'
+    | '/performance'
     | '/requests'
     | '/reset-password'
     | '/tickets'
@@ -322,6 +333,7 @@ export interface FileRouteTypes {
     | '/home'
     | '/invite'
     | '/login'
+    | '/performance'
     | '/requests'
     | '/reset-password'
     | '/tickets'
@@ -351,6 +363,7 @@ export interface RootRouteChildren {
   HomeRoute: typeof HomeRoute
   InviteRoute: typeof InviteRoute
   LoginRoute: typeof LoginRoute
+  PerformanceRoute: typeof PerformanceRoute
   RequestsRoute: typeof RequestsRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   TicketsRoute: typeof TicketsRoute
@@ -445,6 +458,13 @@ declare module '@tanstack/react-router' {
       path: '/login'
       fullPath: '/login'
       preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/performance': {
+      id: '/performance'
+      path: '/performance'
+      fullPath: '/performance'
+      preLoaderRoute: typeof PerformanceRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/requests': {
@@ -567,6 +587,7 @@ const rootRouteChildren: RootRouteChildren = {
   HomeRoute: HomeRoute,
   InviteRoute: InviteRoute,
   LoginRoute: LoginRoute,
+  PerformanceRoute: PerformanceRoute,
   RequestsRoute: RequestsRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   TicketsRoute: TicketsRoute,

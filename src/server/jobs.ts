@@ -1,5 +1,6 @@
 import { getServiceSupabase } from "@/server/db";
 import { sendWaitingEmails } from "@/server/email";
+import { collectMetrics } from "@/server/performance";
 import { queueReminders } from "@/server/reminders";
 
 /** Only the database's own schedule knows the key. */
@@ -19,6 +20,7 @@ export async function runJobs(): Promise<Record<string, number | "failed">> {
   const parts: Record<string, () => Promise<number>> = {
     reminders: () => queueReminders(),
     emails: sendWaitingEmails,
+    performance: () => collectMetrics(),
   };
   const result: Record<string, number | "failed"> = {};
   for (const [name, run] of Object.entries(parts)) {

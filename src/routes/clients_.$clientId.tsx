@@ -15,6 +15,7 @@ import {
 import { BusinessDetails } from "@/components/app/business-details";
 import { ClientActivity } from "@/components/app/client-activity";
 import { ClientAccessPanel } from "@/components/app/client-access";
+import { PerformanceSetup } from "@/components/app/performance-setup";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -26,7 +27,7 @@ import { setSlotsFn } from "@/functions/tickets";
 import { computeProgress, GATE_LABELS } from "@/lib/domain";
 import { staffPage } from "@/lib/page-access";
 
-const TABS = ["overview", "details", "onboarding", "activity"] as const;
+const TABS = ["overview", "details", "onboarding", "performance", "activity"] as const;
 type TabKey = (typeof TABS)[number];
 
 export const Route = createFileRoute("/clients_/$clientId")({
@@ -80,6 +81,7 @@ function ClientPage() {
               <TabsTrigger value="overview">Overview</TabsTrigger>
               <TabsTrigger value="details">Business details</TabsTrigger>
               <TabsTrigger value="onboarding">Onboarding ({projects.length})</TabsTrigger>
+              <TabsTrigger value="performance">Performance</TabsTrigger>
               <TabsTrigger value="activity">Activity</TabsTrigger>
             </TabsList>
 
@@ -188,6 +190,10 @@ function ClientPage() {
                   ))}
                 </ul>
               </Panel>
+            </TabsContent>
+
+            <TabsContent value="performance" className="mt-5">
+              <PerformanceSetup clientId={clientId} />
             </TabsContent>
 
             <TabsContent value="activity" className="mt-5">
