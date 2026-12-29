@@ -18,6 +18,7 @@ import { Route as HomeRouteImport } from './routes/home'
 import { Route as InviteRouteImport } from './routes/invite'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
+import { Route as TiersRouteImport } from './routes/tiers'
 import { Route as UsageRouteImport } from './routes/usage'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as BriefProjectIdRouteImport } from './routes/brief.$projectId'
@@ -71,6 +72,11 @@ const ResetPasswordRoute = ResetPasswordRouteImport.update({
   path: '/reset-password',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TiersRoute = TiersRouteImport.update({
+  id: '/tiers',
+  path: '/tiers',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const UsageRoute = UsageRouteImport.update({
   id: '/usage',
   path: '/usage',
@@ -117,6 +123,7 @@ export interface FileRoutesByFullPath {
   '/invite': typeof InviteRoute
   '/login': typeof LoginRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/tiers': typeof TiersRoute
   '/usage': typeof UsageRoute
   '/api/health': typeof ApiHealthRoute
   '/brief/$projectId': typeof BriefProjectIdRoute
@@ -135,6 +142,7 @@ export interface FileRoutesByTo {
   '/invite': typeof InviteRoute
   '/login': typeof LoginRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/tiers': typeof TiersRoute
   '/usage': typeof UsageRoute
   '/api/health': typeof ApiHealthRoute
   '/brief/$projectId': typeof BriefProjectIdRoute
@@ -154,6 +162,7 @@ export interface FileRoutesById {
   '/invite': typeof InviteRoute
   '/login': typeof LoginRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/tiers': typeof TiersRoute
   '/usage': typeof UsageRoute
   '/api/health': typeof ApiHealthRoute
   '/brief/$projectId': typeof BriefProjectIdRoute
@@ -174,6 +183,7 @@ export interface FileRouteTypes {
     | '/invite'
     | '/login'
     | '/reset-password'
+    | '/tiers'
     | '/usage'
     | '/api/health'
     | '/brief/$projectId'
@@ -192,6 +202,7 @@ export interface FileRouteTypes {
     | '/invite'
     | '/login'
     | '/reset-password'
+    | '/tiers'
     | '/usage'
     | '/api/health'
     | '/brief/$projectId'
@@ -210,6 +221,7 @@ export interface FileRouteTypes {
     | '/invite'
     | '/login'
     | '/reset-password'
+    | '/tiers'
     | '/usage'
     | '/api/health'
     | '/brief/$projectId'
@@ -229,6 +241,7 @@ export interface RootRouteChildren {
   InviteRoute: typeof InviteRoute
   LoginRoute: typeof LoginRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
+  TiersRoute: typeof TiersRoute
   UsageRoute: typeof UsageRoute
   ApiHealthRoute: typeof ApiHealthRoute
   BriefProjectIdRoute: typeof BriefProjectIdRoute
@@ -303,6 +316,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ResetPasswordRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/tiers': {
+      id: '/tiers'
+      path: '/tiers'
+      fullPath: '/tiers'
+      preLoaderRoute: typeof TiersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/usage': {
       id: '/usage'
       path: '/usage'
@@ -365,6 +385,7 @@ const rootRouteChildren: RootRouteChildren = {
   InviteRoute: InviteRoute,
   LoginRoute: LoginRoute,
   ResetPasswordRoute: ResetPasswordRoute,
+  TiersRoute: TiersRoute,
   UsageRoute: UsageRoute,
   ApiHealthRoute: ApiHealthRoute,
   BriefProjectIdRoute: BriefProjectIdRoute,

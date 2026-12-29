@@ -206,6 +206,18 @@ function ProjectPage() {
             </div>
           )}
 
+          {view.project.tier_snapshot && (
+            <p className="mb-6 text-sm text-muted-foreground">
+              Started from the{" "}
+              <span className="font-medium text-foreground">{view.project.tier_snapshot.name}</span>{" "}
+              tier
+              {view.project.tier_snapshot.changes.length > 0
+                ? `. Changed for this client: ${view.project.tier_snapshot.changes.join("; ")}`
+                : ", with no changes"}
+              .
+            </p>
+          )}
+
           <div className="mb-8 grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
             <Panel
               title="Stages"

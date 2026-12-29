@@ -4,7 +4,9 @@ import {
   resolveActiveModules,
   type RequirementTemplate,
 } from "@/lib/rulebook-engine";
-import { FACT_CATALOG, isPlaceholderValue } from "@/lib/fact-catalog";
+import { FACT_CATALOG, isPlaceholderValue, RULEBOOK_SWITCHES } from "@/lib/fact-catalog";
+import { tierChanges, type Tier, type TierSnapshot } from "@/lib/tiers";
+import { getTier } from "@/server/tiers";
 import { MODULE_LABELS } from "@/lib/domain";
 import {
   assertNotArchived,
@@ -102,6 +104,8 @@ const createSchema = z.object({
     .array(z.object({ name: z.string().max(300), module: z.string().max(40) }))
     .max(60)
     .default([]),
+  /** Set when the onboarding started from a tier. */
+  tierId: z.string().uuid().optional(),
 });
 
 /**
@@ -112,6 +116,7 @@ function buildScopeSummary(
   modules: string[],
   deliverables: Array<{ name: string; module: string }>,
   facts: Array<{ key: string; value: string }>,
+  notIncluded: string[] = [],
 ): string {
   const labels = new Map(FACT_CATALOG.map((f) => [f.key, f.label]));
   const lines: string[] = [];
@@ -121,6 +126,10 @@ function buildScopeSummary(
   if (deliverables.length) {
     lines.push("", "Deliverables:");
     for (const d of deliverables) lines.push(`• ${d.name}`);
+  }
+  if (notIncluded.length) {
+    lines.push("", "Not included:");
+    for (const n of notIncluded) lines.push(`• ${n}`);
   }
   const show = [
     "core.locations",
@@ -143,6 +152,34 @@ function buildScopeSummary(
   return lines.join("\n");
 }
 
+/** The project's own copy of its tier, with what staff changed for this client. */
+function snapshotTier(tier: Tier, data: z.output<typeof createSchema>): TierSnapshot {
+  const switches = Object.fromEntries(
+    data.facts
+      .filter(
+        (f) => f.confirmed && f.value.trim() && RULEBOOK_SWITCHES.some((s) => s.key === f.key),
+      )
+      .map((f) => [f.key, f.value.trim()]),
+  );
+  const { name, modules, deliverables, not_included } = tier;
+  return {
+    name,
+    modules,
+    switches: tier.switches,
+    deliverables,
+    not_included,
+    changes: tierChanges(
+      tier,
+      {
+        modules: data.modulesDetected,
+        switches,
+        deliverables: data.deliverables.map((d) => d.name),
+      },
+      (m) => MODULE_LABELS[m] ?? m,
+    ),
+  };
+}
+
 export type CreateProjectFromFactsInput = z.input<typeof createSchema>;
 
 export async function createProjectAndGenerateRequirementsFn(input: {
@@ -151,6 +188,9 @@ export async function createProjectAndGenerateRequirementsFn(input: {
   const data = createSchema.parse(input.data);
   const supabase = getServiceSupabase();
   const warnings: string[] = [];
+
+  const tier = data.tierId ? await getTier(data.tierId) : null;
+  if (data.tierId && !tier) throw new Error("That tier no longer exists. Please choose another.");
 
   // 1. Create the client and its project
   const { data: client, error: clientErr } = await supabase
@@ -167,6 +207,7 @@ export async function createProjectAndGenerateRequirementsFn(input: {
       client_business_name: data.projectName,
       status: "onboarding",
       current_gate: "access_compliance",
+      ...(tier ? { tier_id: tier.id, tier_snapshot: snapshotTier(tier, data) } : {}),
     })
     .select()
     .single();
@@ -250,6 +291,7 @@ export async function createProjectAndGenerateRequirementsFn(input: {
         activeModules,
         data.deliverables,
         confirmedFacts.map((f) => ({ key: f.key, value: f.value })),
+        tier?.not_included,
       ),
     ],
   ];
@@ -341,6 +383,7 @@ export async function createProjectAndGenerateRequirementsFn(input: {
   await recomputeProjectGates(supabase, projectId);
   await logEvent(supabase, projectId, "Mahad", "project_created", {
     modules: activeModules,
+    ...(tier ? { tier: tier.name } : {}),
     facts: confirmedFacts.length,
     requirements: generated.length,
     custom_questions: questionsSaved,

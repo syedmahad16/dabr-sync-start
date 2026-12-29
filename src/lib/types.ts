@@ -1,3 +1,4 @@
+import type { TierSnapshot } from "@/lib/tiers";
 import type { RequirementField } from "@/lib/requirement-content";
 
 export interface ProjectRow {
@@ -10,6 +11,7 @@ export interface ProjectRow {
   updated_at?: string;
   archived_at?: string | null;
   archived_by?: string | null;
+  tier_snapshot?: TierSnapshot | null;
 }
 
 export interface RequirementRow {
