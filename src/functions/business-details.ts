@@ -6,9 +6,17 @@ import type {
   LocationRecord,
   SaveDetailInput,
   ServiceRecord,
+  StepDetails,
 } from "@/server/business-details";
 
-export type { ActivityItem, ClientRecord, LocationRecord, SaveDetailInput, ServiceRecord };
+export type {
+  ActivityItem,
+  ClientRecord,
+  LocationRecord,
+  SaveDetailInput,
+  ServiceRecord,
+  StepDetails,
+};
 
 export const getClientRecordFn = createServerFn({ method: "GET" })
   .middleware([staffOnly])
@@ -24,6 +32,14 @@ export const saveDetailFn = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { saveDetailFn: run } = await import("@/server/business-details");
     return run({ data, actor: context.staff });
+  });
+
+export const getStepDetailsFn = createServerFn({ method: "GET" })
+  .middleware([staffOnly])
+  .validator((input: { projectId: string; requirementId: string }) => input)
+  .handler(async ({ data }) => {
+    const { getStepDetailsFn: run } = await import("@/server/business-details");
+    return run({ data });
   });
 
 export const undoChangeFn = createServerFn({ method: "POST" })

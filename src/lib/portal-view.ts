@@ -1,6 +1,7 @@
 import { clientField, clientText } from "@/lib/client-brand";
 import { computeProgress, isActionable } from "@/lib/domain";
 import type { RequirementField } from "@/lib/requirement-content";
+import type { TypedDetails } from "@/lib/shared-details";
 import type { EvidenceRow, ProjectRow, RequirementRow } from "@/lib/types";
 
 /** One of the client's own steps. Internal columns are left out on purpose. */
@@ -31,6 +32,8 @@ export function buildPortalView(
   reqs: RequirementRow[],
   evidence: EvidenceRow[],
   facts: Array<{ fact_key: string; value: unknown }>,
+  /** The client's own live business details, to pre-fill steps. */
+  details: TypedDetails = { locations: [], services: [] },
 ) {
   if (!project || project.archived_at) {
     return {
@@ -41,6 +44,7 @@ export function buildPortalView(
       waiting: [] as Array<{ id: string; title: string }>,
       evidence: [] as EvidenceRow[],
       facts: [] as Array<{ fact_key: string; value: string }>,
+      details: { locations: [], services: [] } as TypedDetails,
     };
   }
   const progress = computeProgress(reqs);
@@ -76,6 +80,7 @@ export function buildPortalView(
           isActionable(r, progress),
       )
       .map((r) => ({ id: r.id, title: clientText(r.title) })),
+    details,
     evidence: evidence.filter((e) => ownIds.has(e.requirement_id)),
     facts: facts.map((f) => ({
       fact_key: String(f.fact_key),

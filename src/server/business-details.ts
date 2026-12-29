@@ -1,4 +1,14 @@
 import { getServiceSupabase } from "@/server/db";
+import {
+  hoursToText,
+  planDetails,
+  sharesDetails,
+  timezoneToText,
+  typedDetails,
+  type DetailPlan,
+  type TypedDetails,
+} from "@/lib/shared-details";
+import { isStuck, type EvidenceRow } from "@/lib/types";
 import { z } from "zod";
 import {
   DETAIL_SCHEMAS,
@@ -287,5 +297,80 @@ export async function undoChangeFn(input: {
     // As text: the shape depends on what was changed.
     current: res.status === "conflict" ? JSON.stringify(res.current ?? null) : "null",
     restores: res.status === "conflict" ? JSON.stringify(res.restores ?? null) : "null",
+  };
+}
+
+/** The live details in the wording clients use, to pre-fill onboarding steps. */
+export async function detailsForPortal(clientId: string | null): Promise<TypedDetails> {
+  if (!clientId) return { locations: [], services: [] };
+  const { locations, services } = await getBusinessDetails(clientId);
+  return {
+    locations: locations
+      .filter((l) => l.active)
+      .map((l) => ({
+        name: l.name,
+        timezone: timezoneToText(l.timezone),
+        hours: l.hours ? hoursToText(l.hours.weekly) : "",
+      })),
+    services: services
+      .filter((s) => s.active)
+      .map((s) => ({ name: s.name, price: s.price_note ?? "", duration: "" })),
+  };
+}
+
+export interface StepDetails {
+  clientId: string;
+  timezone: string;
+  plan: DetailPlan;
+  locations: LocationRecord[];
+  services: ServiceRecord[];
+}
+
+/**
+ * What verifying this step would change in the shared record, for staff to
+ * confirm. Null when there is nothing to confirm. Saves nothing itself.
+ */
+export async function getStepDetailsFn(input: {
+  data: { projectId: string; requirementId: string };
+}): Promise<StepDetails | null> {
+  const data = z
+    .object({ projectId: z.string().uuid(), requirementId: z.string().uuid() })
+    .parse(input.data);
+  const supabase = getServiceSupabase();
+  const { data: req, error } = await supabase
+    .from("requirements")
+    .select("template_key, projects(client_id, clients(timezone))")
+    .eq("id", data.requirementId)
+    .eq("project_id", data.projectId)
+    .maybeSingle();
+  if (error) throw error;
+  if (!req) throw new Error("Requirement not found.");
+  const project = req.projects as unknown as {
+    client_id: string | null;
+    clients: { timezone: string } | null;
+  } | null;
+  if (!project?.client_id || !sharesDetails(req.template_key)) return null;
+
+  const [evidence, record] = await Promise.all([
+    supabase
+      .from("evidence")
+      .select("payload")
+      .eq("requirement_id", data.requirementId)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    getBusinessDetails(project.client_id),
+  ]);
+  if (evidence.error) throw evidence.error;
+  const latest = evidence.data as Pick<EvidenceRow, "payload"> | null;
+  if (!latest || isStuck(latest)) return null;
+
+  const plan = planDetails(typedDetails(req.template_key, latest.payload?.fields ?? {}), record);
+  if (plan.locations.length === 0 && plan.services.length === 0) return null;
+  return {
+    clientId: project.client_id,
+    timezone: project.clients?.timezone ?? "America/New_York",
+    plan,
+    ...record,
   };
 }

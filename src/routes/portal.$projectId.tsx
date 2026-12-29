@@ -20,6 +20,7 @@ import {
 import { ClientShell } from "@/components/app/client-shell";
 import { askClientHelp, ClientHelp } from "@/components/app/client-help";
 import type { PortalStep } from "@/lib/portal-view";
+import { mergeKnown, prefillShared, typedDetails, type TypedDetails } from "@/lib/shared-details";
 import { signedInPage } from "@/lib/page-access";
 import { clientContent, clientText } from "@/lib/client-brand";
 import { EmptyState, ErrorBlock, LoadingBlock, ProgressRing } from "@/components/app/bits";
@@ -191,6 +192,17 @@ function ClientPortalPage() {
       for (const [k, v] of Object.entries(ev.payload?.fields ?? {}))
         if (typeof v === "string" && v.trim()) answers.set(k, v);
     }
+    // Hours, services and locations: what's on record, then what they typed in
+    // other steps, so each one is only ever typed once.
+    const known = mergeKnown(
+      query.data.details,
+      byOldest.flatMap(([reqId, ev]) => {
+        const step = reqs.find((r) => r.id === reqId);
+        return step && step.status !== "rejected" && !isStuck(ev)
+          ? [typedDetails(step.template_key, ev.payload?.fields ?? {})]
+          : [];
+      }),
+    );
     const askedForHelp = (r: PortalStep) => isStuck(evidence.get(r.id));
     const submitted = client.filter((r) => r.status === "submitted");
     // "I can't do this yet" answers are waiting on DABR to help, not under review.
@@ -208,6 +220,7 @@ function ClientPortalPage() {
       helping,
       facts,
       answers,
+      known,
       done,
       waitingOnUs: query.data.waiting,
       evidence,
@@ -316,6 +329,7 @@ function ClientPortalPage() {
               remaining={view.todo.length}
               facts={view.facts}
               answers={view.answers}
+              known={view.known}
               onDone={async () => {
                 // Move on to the step after this one, not back to the top of the list
                 // (a step that was sent back would otherwise grab focus every time).
@@ -522,6 +536,7 @@ function StepForm({
   remaining,
   facts,
   answers,
+  known,
   onDone,
 }: {
   req: PortalStep;
@@ -530,6 +545,7 @@ function StepForm({
   remaining: number;
   facts: Map<string, string>;
   answers: Map<string, string>;
+  known: TypedDetails;
   onDone: () => Promise<void>;
 }) {
   const content = clientContent(
@@ -554,7 +570,11 @@ function StepForm({
   const [values, setValues] = useState<Record<string, string>>(() =>
     req.status === "rejected" && !replied
       ? { ...(previous?.payload?.fields ?? {}) }
-      : { ...prefillFor(req, facts), ...fromEarlierAnswers(fields, answers) },
+      : {
+          ...prefillFor(req, facts),
+          ...fromEarlierAnswers(fields, answers),
+          ...prefillShared(req.template_key, known),
+        },
   );
   const [stuck, setStuck] = useState(false);
   const [notes, setNotes] = useState(() =>
