@@ -11,7 +11,7 @@ import {
   type Period,
   type Weekday,
 } from "@/lib/business-details";
-import { parseGroup } from "@/lib/requirement-content";
+import { NO_SERVICES, parseGroup, parseHours, PICK_FOR_ME } from "@/lib/requirement-content";
 
 type Week = Record<Weekday, Period[]>;
 
@@ -135,6 +135,8 @@ const ZONES: Array<[id: string, label: string, pattern: RegExp]> = [
   ["Pacific/Honolulu", "US Hawaii", /\b(hawaii|hst|honolulu)\b/i],
 ];
 
+export const TIMEZONE_LABELS = ZONES.map(([, label]) => label);
+
 export function parseTimezoneText(text: string | null | undefined): string | null {
   const t = (text ?? "").trim();
   if (!t) return null;
@@ -221,12 +223,36 @@ export function matchLocation(
 // Steps ----------------------------------------------------------------------------
 
 export interface TypedDetails {
-  locations: Array<{ name: string; timezone: string; hours: string }>;
-  services: Array<{ name: string; price: string; duration: string }>;
+  locations: Array<{
+    name: string;
+    timezone: string;
+    hours: string;
+    address?: string;
+    phone?: string;
+    /** Only when the step asks for them. */
+    closures?: Hours["closures"];
+    /** Service names; "all" when every service is offered. */
+    services?: string[] | "all";
+  }>;
+  services: Array<{
+    name: string;
+    price: string;
+    duration: string;
+    description?: string;
+    anything_else?: string;
+  }>;
+  voice?: string;
+  languages?: string[];
 }
 
 /** Which list in which step holds shared details. */
-const STEP_GROUPS: Record<string, { field: string; holds: "hours" | "names" | "services" }> = {
+const STEP_GROUPS: Record<
+  string,
+  { field: string; holds: "hours" | "names" | "services" | "locations" }
+> = {
+  "biz.services": { field: "services", holds: "services" },
+  "biz.locations": { field: "locations", holds: "locations" },
+  // The four below are only on older projects.
   "voice.business_hours": { field: "hours", holds: "hours" },
   "chat.hours_and_handoff": { field: "hours", holds: "hours" },
   "voice.numbers": { field: "lines", holds: "names" },
@@ -237,7 +263,10 @@ const STEP_GROUPS: Record<string, { field: string; holds: "hours" | "names" | "s
 };
 
 export const sharesDetails = (templateKey: string | null | undefined): boolean =>
-  Boolean(templateKey && STEP_GROUPS[templateKey]);
+  Boolean(
+    templateKey &&
+    (STEP_GROUPS[templateKey] || ["voice.voice_choice", "biz.languages"].includes(templateKey)),
+  );
 
 /** What a client typed in one step that belongs in the shared record. */
 export function typedDetails(
@@ -246,8 +275,12 @@ export function typedDetails(
 ): TypedDetails {
   const group = templateKey ? STEP_GROUPS[templateKey] : undefined;
   const out: TypedDetails = { locations: [], services: [] };
-  if (!group) return out;
   const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+  const list = (v: unknown) => str(v).split("\n").filter(Boolean);
+  if (templateKey === "voice.voice_choice" && str(fields.voice)) out.voice = str(fields.voice);
+  if (templateKey === "biz.languages" && str(fields.languages))
+    out.languages = list(fields.languages);
+  if (!group) return out;
   for (const row of parseGroup(fields[group.field])) {
     if (group.holds === "services") {
       if (str(row.name))
@@ -255,7 +288,25 @@ export function typedDetails(
           name: str(row.name),
           price: str(row.price),
           duration: str(row.duration),
+          ...(str(row.description) ? { description: str(row.description) } : {}),
+          ...(str(row.anything_else) ? { anything_else: str(row.anything_else) } : {}),
         });
+    } else if (group.holds === "locations") {
+      const hours = parseHours(row.hours);
+      if (!str(row.location)) continue;
+      out.locations.push({
+        name: str(row.location),
+        timezone: str(row.timezone),
+        hours: hours ? hoursToText(hours.weekly) : "",
+        address: str(row.address),
+        phone: str(row.phone),
+        closures: hours?.closures ?? [],
+        services: !str(row.services)
+          ? "all"
+          : row.services === NO_SERVICES
+            ? []
+            : list(row.services),
+      });
     } else if (str(row.location) || str(row.hours)) {
       out.locations.push({
         name: str(row.location),
@@ -280,6 +331,10 @@ export function mergeKnown(onRecord: TypedDetails, answers: TypedDetails[]): Typ
       else {
         have.hours ||= l.hours;
         have.timezone ||= l.timezone;
+        have.address ||= l.address;
+        have.phone ||= l.phone;
+        have.closures ??= l.closures;
+        have.services ??= l.services;
       }
     }
     for (const s of a.services)
@@ -289,20 +344,44 @@ export function mergeKnown(onRecord: TypedDetails, answers: TypedDetails[]): Typ
   return known;
 }
 
+/** Typed hours in the form's own format, or nothing when they can't be read. */
+function hoursToJson(text: string, closures: Hours["closures"] | undefined): string {
+  const read = parseHoursText(text);
+  return read ? JSON.stringify({ weekly: read.weekly, closures: closures ?? [] }) : "";
+}
+
 /** Fills the lists of a step from what we know, so nothing is typed twice. */
 export function prefillShared(
   templateKey: string | null | undefined,
   known: TypedDetails,
 ): Record<string, string> {
+  if (templateKey === "voice.voice_choice" && known.voice) return { voice: known.voice };
+  if (templateKey === "biz.languages" && known.languages?.length)
+    return { languages: known.languages.join("\n") };
   const group = templateKey ? STEP_GROUPS[templateKey] : undefined;
   if (!group) return {};
   const rows =
     group.holds === "services"
-      ? known.services.map((s) => ({ name: s.name, price: s.price, duration: s.duration }))
+      ? known.services.map((s) => ({
+          name: s.name,
+          price: s.price,
+          duration: s.duration,
+          description: s.description ?? "",
+          anything_else: s.anything_else ?? "",
+        }))
       : known.locations.map((l) =>
           group.holds === "hours"
             ? { location: l.name, timezone: l.timezone, hours: l.hours }
-            : { location: l.name },
+            : group.holds === "locations"
+              ? {
+                  location: l.name,
+                  timezone: l.timezone,
+                  address: l.address ?? "",
+                  phone: l.phone ?? "",
+                  hours: hoursToJson(l.hours, l.closures),
+                  services: Array.isArray(l.services) ? l.services.join("\n") || NO_SERVICES : "",
+                }
+              : { location: l.name },
         );
   if (rows.length === 0) return {};
   const filled = rows.map((r) => Object.fromEntries(Object.entries(r).filter(([, v]) => v)));
@@ -320,16 +399,31 @@ export interface DetailPlan {
     /** Null when there were no hours, or they couldn't be read for certain. */
     weekly: Week | null;
     notMentioned: Weekday[];
+    /** New values, or null to leave what's on record alone. */
+    address: string | null;
+    phone: string | null;
+    closures: Hours["closures"] | null;
+    /** Ids of the services offered here, or null when the step doesn't say. */
+    serviceIds: string[] | null;
+    /** Named by the client but not on record yet. */
+    unknownServices: string[];
   }>;
   services: Array<{
     name: string;
     priceNote: string | null;
     description: string | null;
+    anythingElse: string | null;
     /** The service on record with this name, if any. */
     id: string | null;
   }>;
+  /** Voice and languages, when the step asked for them and they changed. */
+  settings: { voice?: string | null; languages?: string[] } | null;
 }
 
+export const planIsEmpty = (p: DetailPlan) =>
+  p.locations.length === 0 && p.services.length === 0 && !p.settings;
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const sameWeek = (a: Week, b: Week) =>
   WEEKDAYS.every((d) => JSON.stringify(a[d]) === JSON.stringify(b[d]));
 
@@ -340,11 +434,28 @@ const sameWeek = (a: Week, b: Week) =>
 export function planDetails(
   typed: TypedDetails,
   onRecord: {
-    locations: ReadonlyArray<{ id: string; name: string; timezone: string; hours: Hours | null }>;
-    services: ReadonlyArray<{ id: string; name: string; price_note: string | null }>;
+    locations: ReadonlyArray<{
+      id: string;
+      name: string;
+      timezone: string;
+      hours: Hours | null;
+      address?: string | null;
+      phone?: string | null;
+      serviceIds?: string[];
+    }>;
+    services: ReadonlyArray<{
+      id: string;
+      name: string;
+      price_note: string | null;
+      description?: string | null;
+      anything_else?: string | null;
+      active?: boolean;
+    }>;
+    settings?: { voice: string | null; languages: string[] } | null;
   },
 ): DetailPlan {
-  const plan: DetailPlan = { locations: [], services: [] };
+  const plan: DetailPlan = { locations: [], services: [], settings: null };
+  const offered = onRecord.services.filter((s) => s.active !== false);
   for (const l of typed.locations) {
     const match = matchLocation(l.name, onRecord.locations);
     const read = parseHoursText(l.hours);
@@ -354,7 +465,34 @@ export function planDetails(
     const hoursSettled =
       !l.hours || Boolean(read && live?.hours && sameWeek(read.weekly, live.hours.weekly));
     const zoneSettled = !l.timezone || timezone === live?.timezone;
-    if (live && hoursSettled && zoneSettled) continue;
+    const address = l.address && l.address !== (live?.address ?? "") ? l.address : null;
+    const phone = l.phone && l.phone !== (live?.phone ?? "") ? l.phone : null;
+    const closures =
+      l.closures && !same(l.closures, live?.hours?.closures ?? []) ? l.closures : null;
+    let serviceIds: string[] | null = null;
+    const unknownServices: string[] = [];
+    if (l.services) {
+      const names = l.services === "all" ? offered.map((s) => s.name) : l.services;
+      const ids: string[] = [];
+      for (const n of names) {
+        const found = offered.find((s) => nameKey(s.name) === nameKey(n));
+        if (found) ids.push(found.id);
+        else unknownServices.push(n);
+      }
+      ids.sort();
+      if (!same(ids, [...(live?.serviceIds ?? [])].sort())) serviceIds = ids;
+    }
+    if (
+      live &&
+      hoursSettled &&
+      zoneSettled &&
+      !address &&
+      !phone &&
+      !closures &&
+      !serviceIds &&
+      unknownServices.length === 0
+    )
+      continue;
     plan.locations.push({
       typedName: l.name,
       match,
@@ -362,17 +500,37 @@ export function planDetails(
       hoursText: l.hours,
       weekly: read?.weekly ?? null,
       notMentioned: read?.notMentioned ?? [],
+      address,
+      phone,
+      closures,
+      serviceIds,
+      unknownServices,
     });
   }
   for (const s of typed.services) {
     const live = onRecord.services.find((x) => nameKey(x.name) === nameKey(s.name));
-    if (live && (!s.price || s.price === (live.price_note ?? ""))) continue;
+    const settled = (typedValue: string | undefined, now: string | null | undefined) =>
+      !typedValue || typedValue === (now ?? "");
+    if (
+      live &&
+      settled(s.price, live.price_note) &&
+      settled(s.description, live.description) &&
+      settled(s.anything_else, live.anything_else)
+    )
+      continue;
     plan.services.push({
       name: live?.name ?? s.name,
       priceNote: s.price || null,
-      description: s.duration ? `Duration: ${s.duration}` : null,
+      description: s.description || (s.duration && !live ? `Duration: ${s.duration}` : null),
+      anythingElse: s.anything_else || null,
       id: live?.id ?? null,
     });
   }
+  const now = onRecord.settings;
+  const voice = typed.voice === PICK_FOR_ME ? null : typed.voice;
+  if (typed.voice !== undefined && voice !== (now?.voice ?? null))
+    plan.settings = { ...plan.settings, voice };
+  if (typed.languages && !same(typed.languages, now?.languages ?? []))
+    plan.settings = { ...plan.settings, languages: typed.languages };
   return plan;
 }

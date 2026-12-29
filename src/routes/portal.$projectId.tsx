@@ -18,20 +18,26 @@ import {
   Sparkles,
 } from "lucide-react";
 import { useDraft, type DraftStatus } from "@/components/app/use-draft";
+import { answerLines, firstUnfinished, pageErrors, splitIntoPages } from "@/lib/form-pages";
+import { BusinessInput, BusinessOptions, isBusinessInput } from "@/components/app/business-inputs";
+import { AccessGuidePicker } from "@/components/app/access-guide";
+import { CompletionBar } from "@/components/app/progress-bar";
+import type { AccessGuide } from "@/lib/access-guides";
+import { awaitingOurDraft, portalProgress, stepsToDo } from "@/lib/portal-progress";
 import { ClientShell } from "@/components/app/client-shell";
 import { askClientHelp, ClientHelp } from "@/components/app/client-help";
 import type { PortalStep } from "@/lib/portal-view";
 import { mergeKnown, prefillShared, typedDetails, type TypedDetails } from "@/lib/shared-details";
 import { signedInPage } from "@/lib/page-access";
 import { clientContent, clientText } from "@/lib/client-brand";
-import { EmptyState, ErrorBlock, LoadingBlock, ProgressRing } from "@/components/app/bits";
+import { EmptyState, ErrorBlock, LoadingBlock } from "@/components/app/bits";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { getProjectPortalDataFn, submitRequirementFn } from "@/functions/projects";
-import { FEATURE_LABELS, GATE_LABELS, gateIndex, type GateKey } from "@/lib/domain";
+import { FEATURE_LABELS, GATE_LABELS, type GateKey } from "@/lib/domain";
 import {
   fillSteps,
   getRequirementContent,
@@ -47,19 +53,6 @@ export const Route = createFileRoute("/portal/$projectId")({
 });
 
 const OPEN = new Set(["requested", "not_started", "rejected"]);
-
-/**
- * Rulebook approvals of built work (script, copy, design...) need something to
- * look at. Until DABR shares it (requirement description), they wait on us.
- */
-function awaitingOurDraft(r: PortalStep): boolean {
-  return (
-    r.type === "approval" &&
-    Boolean(r.template_key) &&
-    !r.template_key!.startsWith("core.") &&
-    !(r.description ?? "").trim()
-  );
-}
 
 /** Pre-fills an answer from what we already know, so the client only checks it. */
 function prefillFor(req: PortalStep, facts: Map<string, string>): Record<string, string> {
@@ -147,34 +140,7 @@ function ClientPortalPage() {
     if (!query.data?.project) return null;
     const reqs = query.data.requirements;
     const client = reqs.filter((r) => r.owner === "client");
-    // Within a stage: core basics first, then questions/decisions (e.g. "which
-    // registrar?") before the access they lead to, then files, then access.
-    const TYPE_RANK: Record<string, number> = {
-      info: 1,
-      decision: 1,
-      approval: 1,
-      file: 2,
-      access: 3,
-    };
-    const MODULE_ORDER = [
-      "core",
-      "a2p",
-      "voice_ai",
-      "ai_chat",
-      "booking",
-      "website",
-      "domain",
-      "ghl_buildout",
-    ];
-    const sortKey = (r: PortalStep) =>
-      (r.status === "rejected" ? 0 : 1) * 10_000 +
-      gateIndex(r.gate) * 1_000 +
-      (r.module === "core" ? 0 : (TYPE_RANK[r.type] ?? 4)) * 100 +
-      Math.max(0, MODULE_ORDER.indexOf(r.module)) * 10 +
-      (r.source === "custom" ? 1 : 0);
-    const todo = client
-      .filter((r) => OPEN.has(r.status) && !awaitingOurDraft(r))
-      .sort((a, b) => sortKey(a) - sortKey(b));
+    const todo = stepsToDo(client);
     const preparing = client.filter((r) => OPEN.has(r.status) && awaitingOurDraft(r));
     const comingUp: PortalStep[] = [];
     const facts = new Map(
@@ -215,7 +181,7 @@ function ClientPortalPage() {
     return {
       project: query.data.project,
       features: query.data.features,
-      clientTotal: client.length,
+      steps: client,
       todo,
       preparing,
       comingUp,
@@ -263,30 +229,21 @@ function ClientPortalPage() {
     );
   }
 
-  const doneCount = view.done.length;
-  const sentCount = doneCount + view.inReview.length;
-  const pct = view.clientTotal ? (sentCount / view.clientTotal) * 100 : 0;
+  const progress = portalProgress(view.steps);
 
   return (
     <PortalFrame>
       {/* Hero */}
       <section className="relative overflow-hidden rounded-2xl border bg-card p-6 shadow-card sm:p-8">
         <div className="bg-grid pointer-events-none absolute inset-0 opacity-60 [mask-image:linear-gradient(to_bottom,black,transparent)]" />
-        <div className="relative flex flex-wrap items-center gap-6">
-          <ProgressRing value={pct} size={84} stroke={8} />
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-medium text-muted-foreground">
-              Your <span className="font-accent text-base">onboarding</span>
-            </p>
-            <h1 className="mt-1 text-3xl font-semibold tracking-tight sm:text-4xl">
-              {view.project.name}
-            </h1>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {view.todo.length === 0
-                ? `${sentCount} of ${view.clientTotal} sent · ${doneCount} verified${view.inReview.length ? `, ${view.inReview.length} in review` : ""}`
-                : `${view.todo.length} step${view.todo.length === 1 ? "" : "s"} need${view.todo.length === 1 ? "s" : ""} you · ${sentCount} of ${view.clientTotal} sent (${doneCount} verified)`}
-            </p>
-          </div>
+        <div className="relative">
+          <p className="text-sm font-medium text-muted-foreground">
+            Your <span className="font-accent text-base">onboarding</span>
+          </p>
+          <h1 className="mb-5 mt-1 text-3xl font-semibold tracking-tight sm:text-4xl">
+            {view.project.name}
+          </h1>
+          <CompletionBar progress={progress} />
         </div>
         {view.features.length > 0 && (
           <div className="relative mt-6 flex flex-wrap gap-2 border-t pt-4">
@@ -324,31 +281,39 @@ function ClientPortalPage() {
             />
           )}
           {current ? (
-            <StepForm
-              key={current.id}
-              req={current}
-              projectId={projectId}
-              previous={view.evidence.get(current.id)}
-              remaining={view.todo.length}
-              facts={view.facts}
-              answers={view.answers}
-              known={view.known}
-              draft={
-                draftsHere.current.has(current.id)
-                  ? (draftsHere.current.get(current.id) ?? undefined)
-                  : query.data?.drafts.find((d) => d.requirement_id === current.id)
-              }
-              onDraft={(d) => draftsHere.current.set(current.id, d)}
-              startedByOther={query.data?.startedByOthers.includes(current.id) ?? false}
-              onDone={async () => {
-                // Move on to the step after this one, not back to the top of the list
-                // (a step that was sent back would otherwise grab focus every time).
-                const i = view.todo.findIndex((r) => r.id === current.id);
-                const after = view.todo.slice(i + 1).concat(view.todo.slice(0, i));
-                setSelectedId(after[0]?.id ?? null);
-                await query.refetch();
+            <BusinessOptions.Provider
+              value={{
+                services: view.known.services.map((x) => x.name),
+                options: query.data?.options ?? [],
               }}
-            />
+            >
+              <StepForm
+                key={current.id}
+                req={current}
+                projectId={projectId}
+                previous={view.evidence.get(current.id)}
+                remaining={view.todo.length}
+                facts={view.facts}
+                answers={view.answers}
+                known={view.known}
+                draft={
+                  draftsHere.current.has(current.id)
+                    ? (draftsHere.current.get(current.id) ?? undefined)
+                    : query.data?.drafts.find((d) => d.requirement_id === current.id)
+                }
+                onDraft={(d) => draftsHere.current.set(current.id, d)}
+                guides={(query.data?.guides ?? []).filter((x) => x.step === current.template_key)}
+                startedByOther={query.data?.startedByOthers.includes(current.id) ?? false}
+                onDone={async () => {
+                  // Move on to the step after this one, not back to the top of the list
+                  // (a step that was sent back would otherwise grab focus every time).
+                  const i = view.todo.findIndex((r) => r.id === current.id);
+                  const after = view.todo.slice(i + 1).concat(view.todo.slice(0, i));
+                  setSelectedId(after[0]?.id ?? null);
+                  await query.refetch();
+                }}
+              />
+            </BusinessOptions.Provider>
           ) : (
             <div className="rounded-2xl border border-success/30 bg-success-soft p-8 text-center animate-fade-up">
               <CheckCircle2 className="mx-auto h-10 w-10 text-success" />
@@ -558,6 +523,13 @@ function DraftNote({ status }: { status: DraftStatus }) {
   );
 }
 
+const GUIDE_WHAT: Record<string, string> = {
+  "domain.access": "our domain and its DNS records",
+  "web.current_site_access": "our website",
+  "voice.telecom_access": "our phone provider account",
+  "booking.access": "our booking system",
+};
+
 function StepForm({
   req,
   projectId,
@@ -569,6 +541,7 @@ function StepForm({
   draft,
   onDraft,
   startedByOther,
+  guides,
   onDone,
 }: {
   req: PortalStep;
@@ -582,6 +555,8 @@ function StepForm({
   draft: StepDraft | undefined;
   onDraft: (d: StepDraft | null) => void;
   startedByOther: boolean;
+  /** How to give access, for each provider this step has a guide for. */
+  guides: Array<Pick<AccessGuide, "id" | "step" | "provider" | "link" | "instructions">>;
   onDone: () => Promise<void>;
 }) {
   const content = clientContent(
@@ -625,6 +600,29 @@ function StepForm({
   const [confirmed, setConfirmed] = useState(false);
   const [touched, setTouched] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  // Long steps go one topic at a time and end with a check of all the answers.
+  const pages = usesFields ? splitIntoPages(fields) : [];
+  const paged = pages.length > 1;
+  const [page, setPage] = useState(() => {
+    if (!paged || (!draft && (req.status !== "rejected" || replied))) return 0;
+    const next = firstUnfinished(pages, values);
+    return next === -1 ? pages.length : next;
+  });
+  const onCheckPage = paged && page >= pages.length;
+  const heading = useRef<HTMLHeadingElement>(null);
+  function goTo(i: number) {
+    setPage(i);
+    setTouched(false);
+    // Screen readers and keyboard users start at the top of the new page.
+    window.setTimeout(() => {
+      heading.current?.focus({ preventScroll: true });
+      heading.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+    }, 0);
+  }
+  function next() {
+    if (Object.values(pageErrors(pages[page], values)).some(Boolean)) setTouched(true);
+    else goTo(page + 1);
+  }
   const saving = useDraft({
     projectId,
     requirementId: req.id,
@@ -650,6 +648,14 @@ function StepForm({
         : notes.trim().length > 0;
 
   async function submit() {
+    if (paged && !stuck) {
+      const missing = firstUnfinished(pages, values);
+      if (missing !== -1) {
+        goTo(missing);
+        setTouched(true);
+        return;
+      }
+    }
     setTouched(true);
     if (!canSubmit) return;
     setSubmitting(true);
@@ -670,7 +676,9 @@ function StepForm({
           value: notes.trim() || (isAccess ? "Access granted" : isApproval ? "Approved" : ""),
           fields: usesFields
             ? Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v.trim()]))
-            : {},
+            : values.provider && !stuck
+              ? { provider: values.provider }
+              : {},
           stuck,
           lastAnswerAt: previous?.created_at ?? null,
         },
@@ -701,7 +709,17 @@ function StepForm({
   }
 
   return (
-    <div className="rounded-2xl border bg-card shadow-raised animate-fade-up">
+    <form
+      noValidate
+      onSubmit={(e) => {
+        // Enter moves on, the same as pressing the main button.
+        e.preventDefault();
+        if (submitting) return;
+        if (paged && !onCheckPage && !stuck) next();
+        else void submit();
+      }}
+      className="rounded-2xl border bg-card shadow-raised animate-fade-up"
+    >
       <div className="border-b px-6 py-5">
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span className="rounded-full bg-brand-soft px-2.5 py-0.5 font-medium text-primary">
@@ -814,7 +832,20 @@ function StepForm({
           </div>
         )}
 
-        {isAccess && steps && !stuck && (
+        {isAccess && guides.length > 0 && !stuck && (
+          <AccessGuidePicker
+            guides={guides}
+            value={values.provider ?? ""}
+            onChange={(provider) => setValues((v) => ({ ...v, provider }))}
+            onAskDabr={(text) => {
+              setNotes(text);
+              setStuck(true);
+            }}
+            what={GUIDE_WHAT[req.template_key ?? ""] ?? "our account"}
+          />
+        )}
+
+        {isAccess && steps && guides.length === 0 && !stuck && (
           <ol className="space-y-2.5">
             {steps.map((s, i) => (
               <li key={i} className="flex gap-3 text-sm">
@@ -845,24 +876,76 @@ function StepForm({
           </div>
         )}
 
-        {usesFields && !stuck && (
+        {paged && !stuck && (
+          <div>
+            <p className="text-xs text-muted-foreground">
+              {onCheckPage ? "Last step" : `Page ${page + 1} of ${pages.length}`}
+            </p>
+            <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-muted" aria-hidden>
+              <div
+                className="h-full rounded-full bg-primary transition-all"
+                style={{ width: `${(Math.min(page, pages.length) / pages.length) * 100}%` }}
+              />
+            </div>
+            <h3
+              ref={heading}
+              tabIndex={-1}
+              className="mt-4 text-lg font-semibold tracking-tight outline-none"
+            >
+              {onCheckPage ? "Check your answers" : pages[page].title}
+            </h3>
+          </div>
+        )}
+
+        {usesFields && !stuck && !onCheckPage && (
           <div className="grid gap-x-4 gap-y-5 sm:grid-cols-2">
-            {fields.map((f) => (
-              <div key={f.key} className={cn("contents")}>
-                {f.section && (
-                  <h3 className="border-b pb-1.5 pt-2 text-xs font-semibold uppercase tracking-wider text-primary sm:col-span-2">
-                    {f.section}
-                  </h3>
-                )}
-                <div className={cn(!f.half && "sm:col-span-2")}>
-                  <FieldBlock
-                    field={f}
-                    value={values[f.key] ?? ""}
-                    onChange={(val) => setValues((v) => ({ ...v, [f.key]: val }))}
-                    error={touched ? errors[f.key] : null}
-                  />
-                </div>
+            {(paged ? pages[page].fields : fields).map((f) => (
+              <div key={f.key} className={cn(!f.half && "sm:col-span-2")}>
+                <FieldBlock
+                  field={f}
+                  value={values[f.key] ?? ""}
+                  onChange={(val) => setValues((v) => ({ ...v, [f.key]: val }))}
+                  error={touched ? errors[f.key] : null}
+                />
               </div>
+            ))}
+          </div>
+        )}
+
+        {onCheckPage && !stuck && (
+          <div className="divide-y rounded-lg border">
+            {pages.map((p, i) => (
+              <section key={i} className="px-4 py-3 text-sm">
+                <div className="flex items-start justify-between gap-3">
+                  <h4 className="font-medium">{p.title}</h4>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => goTo(i)}
+                    aria-label={`Change ${p.title}`}
+                  >
+                    Change
+                  </Button>
+                </div>
+                <dl className="space-y-1.5">
+                  {p.fields.map((f) => {
+                    const lines = answerLines(f, values[f.key]);
+                    return (
+                      <div key={f.key}>
+                        {f.label !== p.title && (
+                          <dt className="text-xs text-muted-foreground">{f.label}</dt>
+                        )}
+                        <dd className="break-words">
+                          {lines.length
+                            ? lines.map((l, k) => <div key={k}>{l}</div>)
+                            : "Left empty"}
+                        </dd>
+                      </div>
+                    );
+                  })}
+                </dl>
+              </section>
             ))}
           </div>
         )}
@@ -897,7 +980,7 @@ function StepForm({
           </label>
         )}
 
-        {(isAccess || isApproval || usesFields) && !stuck && (
+        {(isAccess || isApproval || (usesFields && (!paged || onCheckPage))) && !stuck && (
           <div className="space-y-1.5">
             <Label htmlFor="notes" className="text-muted-foreground">
               Anything we should know? <span className="font-normal">(optional)</span>
@@ -938,9 +1021,14 @@ function StepForm({
               {stuck ? "Back to the form" : "I can't do this yet"}
             </Button>
           )}
+          {paged && !stuck && page > 0 && (
+            <Button type="button" variant="outline" size="lg" onClick={() => goTo(page - 1)}>
+              Back
+            </Button>
+          )}
           <Button
-            onClick={submit}
-            disabled={submitting || (touched && !canSubmit)}
+            type="submit"
+            disabled={submitting || (!paged && touched && !canSubmit)}
             size="lg"
             className="px-6"
           >
@@ -951,12 +1039,16 @@ function StepForm({
                 ? "I've granted access"
                 : isApproval
                   ? "Approve"
-                  : "Submit"}
+                  : paged && !onCheckPage
+                    ? page === pages.length - 1
+                      ? "Check answers"
+                      : "Next"
+                    : "Submit"}
             {!submitting && <ArrowRight />}
           </Button>
         </div>
       </div>
-    </div>
+    </form>
   );
 }
 
@@ -966,12 +1058,14 @@ function FieldBlock({
   onChange,
   error,
   idPrefix = "f",
+  siblings,
 }: {
   field: RequirementField;
   value: string;
   onChange: (v: string) => void;
   error?: string | null;
   idPrefix?: string;
+  siblings?: Array<Record<string, string>>;
 }) {
   const id = `${idPrefix}-${f.key}`;
   if (f.inputType === "group") {
@@ -984,7 +1078,9 @@ function FieldBlock({
         {f.optional && <span className="ml-1 font-normal text-muted-foreground">(optional)</span>}
       </Label>
       {f.hint && <p className="-mt-0.5 text-xs text-muted-foreground">{f.hint}</p>}
-      {f.inputType === "choice" && f.options?.length ? (
+      {isBusinessInput(f) ? (
+        <BusinessInput id={id} field={f} value={value} onChange={onChange} siblings={siblings} />
+      ) : f.inputType === "choice" && f.options?.length ? (
         <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={f.label}>
           {f.options.map((o) => (
             <button
@@ -1078,12 +1174,14 @@ function GroupField({
                 <div
                   key={sf.key}
                   className={cn(
-                    (sf.inputType === "textarea" || sf.inputType === "choice") && "sm:col-span-2",
+                    ["textarea", "choice", "hours", "services"].includes(sf.inputType) &&
+                      "sm:col-span-2",
                   )}
                 >
                   <FieldBlock
                     field={sf}
                     idPrefix={`${f.key}-${i}`}
+                    siblings={items.filter((_, j) => j !== i)}
                     value={item[sf.key] ?? ""}
                     error={subErr}
                     onChange={(v) =>

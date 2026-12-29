@@ -33,7 +33,7 @@ import {
   type GateKey,
   type RequirementType,
 } from "@/lib/domain";
-import { getRequirementContent, parseGroup } from "@/lib/requirement-content";
+import { displayValue, getRequirementContent, parseGroup } from "@/lib/requirement-content";
 import { reviewHints } from "@/lib/review-hints";
 import { CHECKS_CATALOG } from "@/data/checks";
 import { isStuck, type EvidenceRow, type RequirementRow, type VerificationRow } from "@/lib/types";
@@ -84,7 +84,7 @@ export function EvidenceView({
   const value = evidence.payload?.value;
   const entries = Object.entries(fields).filter(([, v]) => v);
   const fieldFor = (k: string) => content.fields?.find((f) => f.key === k);
-  const labelFor = (k: string) => fieldFor(k)?.label ?? k;
+  const labelFor = (k: string) => fieldFor(k)?.label ?? (k === "provider" ? "Provider" : k);
   // Keep the form's order, then anything else
   const order = new Map((content.fields ?? []).map((f, i) => [f.key, i]));
   entries.sort((a, b) => (order.get(a[0]) ?? 999) - (order.get(b[0]) ?? 999));
@@ -137,6 +137,11 @@ export function EvidenceView({
           ))}
         </ul>
       )}
+      {evidence.kind === "access_grant" && entries.length > 0 && (
+        <p className="mb-1.5 font-medium">
+          Client says access is granted. Log in to confirm it works.
+        </p>
+      )}
       {entries.length > 0 ? (
         <dl className="grid gap-x-4 gap-y-1.5 sm:grid-cols-[minmax(0,180px)_1fr]">
           {entries.map(([k, v]) => (
@@ -156,7 +161,7 @@ export function EvidenceView({
                               <span className="font-normal text-muted-foreground">
                                 {sf.label}:{" "}
                               </span>
-                              <LinkOrText v={row[sf.key]} />
+                              <LinkOrText v={displayValue(sf, row[sf.key])} />
                             </div>
                           ) : null,
                         )}
@@ -164,7 +169,7 @@ export function EvidenceView({
                     ))}
                   </div>
                 ) : (
-                  <LinkOrText v={v} />
+                  <LinkOrText v={displayValue(fieldFor(k), v)} />
                 )}
               </dd>
             </div>

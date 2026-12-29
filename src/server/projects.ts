@@ -20,8 +20,11 @@ import { detailsForPortal } from "@/server/business-details";
 import { runAutoChecks } from "@/server/auto-checks";
 import { buildPortalView } from "@/lib/portal-view";
 import type { EvidenceRow, ProjectRow, RequirementRow, StepDraft } from "@/lib/types";
+import { clientText } from "@/lib/client-brand";
+import { listGuides } from "@/server/access-guides";
+import { listAiOptions } from "@/server/ai-options";
 import { clearDraft, draftsForPortal } from "@/server/drafts";
-import { REQUIREMENT_CONTENT, type RequirementField } from "@/lib/requirement-content";
+import { REQUIREMENT_CONTENT } from "@/lib/requirement-content";
 import {
   coveredFromRequirements,
   coveringPreset,
@@ -443,8 +446,14 @@ export async function getProjectPortalDataFn(input: { data: string; userId: stri
   for (const r of [project, requirements, evidence, facts]) if (r.error) throw r.error;
   // An archived project gives nothing away, so there's nothing to look up.
   const open = project.data && !project.data.archived_at;
-  const [details, drafts] = await Promise.all([
-    detailsForPortal(open ? (project.data.client_id as string | null) : null),
+  const clientId = open ? (project.data.client_id as string | null) : null;
+  const [details, options, guides, client, drafts] = await Promise.all([
+    detailsForPortal(clientId),
+    open ? listAiOptions(true) : [],
+    open ? listGuides(true) : [],
+    clientId
+      ? supabase.from("clients").select("payment_url").eq("id", clientId).maybeSingle()
+      : { data: null, error: null },
     open
       ? draftsForPortal(projectId, input.userId)
       : { mine: [] as StepDraft[], startedByOthers: [] as string[] },
@@ -456,7 +465,21 @@ export async function getProjectPortalDataFn(input: { data: string; userId: stri
     (facts.data ?? []) as Array<{ fact_key: string; value: unknown }>,
     details,
   );
-  return { ...view, drafts: drafts.mine, startedByOthers: drafts.startedByOthers };
+  if (client.error) throw client.error;
+  return {
+    ...view,
+    options,
+    guides: guides.map(({ id, step, provider, link, instructions }) => ({
+      id,
+      step,
+      provider,
+      link,
+      instructions: instructions.map((s) => clientText(s)),
+    })),
+    paymentUrl: (client.data?.payment_url as string | null | undefined) ?? null,
+    drafts: drafts.mine,
+    startedByOthers: drafts.startedByOthers,
+  };
 }
 
 export async function getProjectDetailFn(input: { data: string }) {

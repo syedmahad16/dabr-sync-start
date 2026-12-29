@@ -157,6 +157,13 @@ export function BusinessDetails({
         )}
       </Panel>
 
+      <Panel title="AI voice and languages" description="From the client's onboarding answers.">
+        <p className="text-sm">
+          Voice: {record.settings?.voice ?? "DABR picks"} · Languages:{" "}
+          {record.settings?.languages.join(", ") || "Not set"}
+        </p>
+      </Panel>
+
       {editing && (
         <EditDialog
           key={`${editing.kind}:${editing.row?.id ?? "new"}`}

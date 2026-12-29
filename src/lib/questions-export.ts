@@ -1,5 +1,6 @@
 import { GATE_LABELS, MODULE_LABELS, STATUS_LABELS, gateIndex, type GateKey } from "@/lib/domain";
 import {
+  displayValue,
   getRequirementContent,
   parseGroup,
   type RequirementField,
@@ -41,12 +42,14 @@ function fieldAnswer(f: RequirementField, raw: string | undefined): string[] {
     if (!rows.length) return [raw];
     return rows.map((row, i) => {
       const parts = (f.subfields ?? [])
-        .map((s) => (row[s.key] ? `${s.label}: ${row[s.key]}` : ""))
+        .map((s) =>
+          row[s.key] ? `${s.label}: ${displayValue(s, row[s.key]).replace(/\n/g, ", ")}` : "",
+        )
         .filter(Boolean);
       return `${f.itemLabel ?? "Entry"} ${i + 1}: ${parts.join("; ") || "(empty)"}`;
     });
   }
-  return [raw];
+  return [displayValue(f, raw)];
 }
 
 export function buildExport(
